@@ -1,0 +1,8 @@
+{
+  "name": "opencode-collection-center",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {".": "./plugin.ts"},
+  "dependencies": {"@opencode/plugin": "2.4.3"}
+}

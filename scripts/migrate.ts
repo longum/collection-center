@@ -14,11 +14,18 @@ async function main() {
     throw new Error("DATABASE_URL is not set; copy .env.example to .env first");
   }
 
+  if (reset) {
+    const target = new URL(process.env.DATABASE_URL);
+    if (!["localhost", "127.0.0.1", "[::1]"].includes(target.hostname)
+        || !/^\/collection_center(?:_[a-z0-9_]*test)?$/.test(target.pathname)) {
+      throw new Error("refusing to reset a database outside the local collection_center development and test databases");
+    }
+  }
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   try {
     if (reset) {
       console.warn("[db] resetting schema public");
-      await pool.query("drop schema public cascade; create schema public;");
+      await pool.query("drop schema if exists pgboss cascade; drop schema public cascade; create schema public;");
     }
 
     await pool.query(`

@@ -1,5 +1,5 @@
 import {randomBytes} from "node:crypto";
-import {hash,verify,Algorithm} from "@node-rs/argon2";
+import {hash,verify} from "@node-rs/argon2";
 import {pool} from "../db";
 import type {Role, User} from "../contracts";
 import {ApiError,digest,fail,transaction} from "./db";
@@ -11,7 +11,7 @@ const cookie = (token:string,age:number) => [cookieName+"="+token,"Path=/","Http
 const tokenHash = (token:string) => Buffer.from(digest(token),"hex");
 const dummyHash = "$argon2id$v=19$m=19456,t=2,p=1$Y29sbGVjdGlvbi1jZW50ZXI$e8OOdVdPYpbS5TuT049KAj17ncCvXwbqWsI5gjZlz8E";
 
-export const hashPassword=(password:string)=>hash(password,{algorithm:Algorithm.Argon2id,memoryCost:19456,timeCost:2,parallelism:1});
+export const hashPassword=(password:string)=>hash(password,{memoryCost:19456,timeCost:2,parallelism:1});
 function token(req:Request){
  const value=req.headers.get("cookie")?.match(/(?:^|;\s*)collection_session=([0-9a-f]{64})(?:;|$)/);
  return value?.[1];

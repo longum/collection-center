@@ -1,0 +1,5 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["/absolute/path/collection-center/config/opencode"],
+  "default_agent": "collection-generate"
+}

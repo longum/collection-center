@@ -36,7 +36,7 @@ async function checkName(db:Db,id:string,name:string){
  const {rows:[conflict]}=await db.query("select id from categories where name_key=$1 and id<>$2",[normalizeName(name),id]);
  if(conflict) fail("NAME_CONFLICT",{categoryId:conflict.id});
 }
-export async function createCategory(db:Db,input:z.infer<typeof createCategorySchema>,actor:Actor,ids={id:randomUUID(),versionId:randomUUID()}){
+export async function createCategory(db:Db,input:z.infer<typeof createCategorySchema>,actor:Actor,ids:{id:string;versionId:string}={id:randomUUID(),versionId:randomUUID()}){
  const {id,versionId}=ids;
  await lockMaterials(db);
  await checkName(db,id,input.name);
