@@ -1,15 +1,22 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
+import { ToastProvider } from "@/components/ui/Toast";
+import { SessionProvider } from "@/lib/client/auth";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Collection Center",
-  description: "具身智能机器人任务生成与采集管理中心",
+  title: "任务生成系统",
+  description: "具身智能机器人训练任务生成与管理系统",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN">
-      <body>{children}</body>
+      <body>
+        <SessionProvider>
+          <ToastProvider>{children}</ToastProvider>
+        </SessionProvider>
+      </body>
     </html>
   );
 }

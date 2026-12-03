@@ -23,16 +23,23 @@ export function newIdempotencyKey(): string {
 }
 
 export async function request<T>(spec: RequestSpec): Promise<T> {
-  if (isMockMode()) {
-    return mockRequest<T>({
-      method: spec.method,
-      path: spec.path,
-      query: normalizeQuery(spec.query),
-      body: spec.body,
-      idempotencyKey: spec.idempotencyKey,
-    });
+  try {
+    if (isMockMode()) {
+      return await mockRequest<T>({
+        method: spec.method,
+        path: spec.path,
+        query: normalizeQuery(spec.query),
+        body: spec.body,
+        idempotencyKey: spec.idempotencyKey,
+      });
+    }
+    return await httpRequest<T>(spec);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401 && spec.path !== "/auth/login") {
+      notifyUnauthorized(error);
+    }
+    throw error;
   }
-  return httpRequest<T>(spec);
 }
 
 export async function download(spec: RequestSpec): Promise<DownloadResult> {
