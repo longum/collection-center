@@ -14,11 +14,24 @@ async function main() {
     throw new Error("DATABASE_URL is not set; copy .env.example to .env first");
   }
 
+  if (reset) {
+    const target = new URL(process.env.DATABASE_URL);
+    if (
+      !["localhost", "127.0.0.1", "[::1]"].includes(target.hostname) ||
+      !/^\/collection_center(?:_[a-z0-9_]*test)?$/.test(target.pathname)
+    ) {
+      throw new Error(
+        "refusing to reset a database outside the local collection_center development and test databases",
+      );
+    }
+  }
   const pool = new Pool({ connectionString: process.env.DATABASE_URL });
   try {
     if (reset) {
       console.warn("[db] resetting schema public");
-      await pool.query("drop schema public cascade; create schema public;");
+      await pool.query(
+        "drop schema if exists pgboss cascade; drop schema public cascade; create schema public;",
+      );
     }
 
     await pool.query(`
@@ -28,7 +41,18 @@ async function main() {
       )
     `);
 
-    const files = (await readdir(migrationsDir)).filter((f) => f.endsWith(".sql")).sort();
+    const result = await pool.query<{ is_legacy: boolean }>(`select exists(
+      select 1 from schema_migrations where name='0001_init.sql'
+    ) and to_regclass('public.categories') is null as is_legacy`);
+    if (result.rows[0].is_legacy) {
+      throw new Error(
+        "legacy schema detected; use a fresh database or the documented migration path",
+      );
+    }
+
+    const files = (await readdir(migrationsDir))
+      .filter((f) => f.endsWith(".sql"))
+      .sort();
     for (const file of files) {
       const { rowCount } = await pool.query(
         "select 1 from schema_migrations where name = $1",
@@ -42,7 +66,9 @@ async function main() {
       try {
         await client.query("begin");
         await client.query(sql);
-        await client.query("insert into schema_migrations (name) values ($1)", [file]);
+        await client.query("insert into schema_migrations (name) values ($1)", [
+          file,
+        ]);
         await client.query("commit");
       } catch (err) {
         await client.query("rollback");

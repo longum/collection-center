@@ -10,9 +10,19 @@
     "worker:start": "tsx src/worker/index.ts",
     "typecheck": "tsc --noEmit",
     "db:migrate": "tsx scripts/migrate.ts",
-    "db:reset": "tsx scripts/migrate.ts --reset"
+    "db:reset": "tsx scripts/migrate.ts --reset",
+    "user:add": "tsx scripts/user-add.ts",
+    "db:seed": "tsx scripts/seed.ts",
+    "embed:backfill": "tsx scripts/embed-backfill.ts",
+    "test:backend": "tsx --test tests/backend/*.test.ts",
+    "eval:judge": "tsx scripts/eval-judge.ts",
+    "embed:bench": "tsx scripts/bench-vectors.ts"
   },
   "dependencies": {
+    "@huggingface/tokenizers": "0.2.0",
+    "@node-rs/argon2": "^2.2.2",
+    "@opencode/client": "2.4.3",
+    "@opencode/plugin": "2.4.3",
     "next": "^16.0.0",
     "pg": "^8.16.0",
     "pg-boss": "^10.3.0",
