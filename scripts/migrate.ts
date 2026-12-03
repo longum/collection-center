@@ -1,0 +1,63 @@
+import "dotenv/config";
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import { Pool } from "pg";
+
+const migrationsDir = path.join(process.cwd(), "db", "migrations");
+
+async function main() {
+  const reset = process.argv.includes("--reset");
+  if (reset && process.env.NODE_ENV === "production") {
+    throw new Error("refusing to reset a production database");
+  }
+  if (!process.env.DATABASE_URL) {
+    throw new Error("DATABASE_URL is not set; copy .env.example to .env first");
+  }
+
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  try {
+    if (reset) {
+      console.warn("[db] resetting schema public");
+      await pool.query("drop schema public cascade; create schema public;");
+    }
+
+    await pool.query(`
+      create table if not exists schema_migrations (
+        name text primary key,
+        applied_at timestamptz not null default now()
+      )
+    `);
+
+    const files = (await readdir(migrationsDir)).filter((f) => f.endsWith(".sql")).sort();
+    for (const file of files) {
+      const { rowCount } = await pool.query(
+        "select 1 from schema_migrations where name = $1",
+        [file],
+      );
+      if (rowCount) continue;
+
+      const sql = await readFile(path.join(migrationsDir, file), "utf8");
+      console.log(`[db] applying ${file}`);
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        await client.query(sql);
+        await client.query("insert into schema_migrations (name) values ($1)", [file]);
+        await client.query("commit");
+      } catch (err) {
+        await client.query("rollback");
+        throw err;
+      } finally {
+        client.release();
+      }
+    }
+    console.log("[db] up to date");
+  } finally {
+    await pool.end();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -1,0 +1,22 @@
+node_modules/
+.next/
+out/
+dist/
+coverage/
+
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Source material stays out of git until we decide how to version it
+*.docx
+*.xlsx
+*.xls
+*.pdf
+~$*
+
+.DS_Store
+*.log
+*.tsbuildinfo
+next-env.d.ts
