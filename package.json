@@ -15,7 +15,8 @@
     "db:seed": "tsx scripts/seed.ts",
     "embed:backfill": "tsx scripts/embed-backfill.ts",
     "test:backend": "tsx --test tests/backend/*.test.ts",
-    "eval:judge": "tsx scripts/eval-judge.ts"
+    "eval:judge": "tsx scripts/eval-judge.ts",
+    "embed:bench": "tsx scripts/bench-vectors.ts"
   },
   "dependencies": {
     "@huggingface/tokenizers": "0.2.0",

@@ -1,1 +1,1 @@
-export {createBatchSchema} from "./contracts";
+export { createBatchSchema } from "./contracts";

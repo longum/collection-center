@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "exports": {".": "./plugin.ts"},
-  "dependencies": {"@opencode/plugin": "2.4.3"}
+  "exports": {
+    ".": "./plugin.ts"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.4.3"
+  }
 }
