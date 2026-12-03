@@ -85,6 +85,7 @@ function clearJudgment(checkType: CheckType, random: () => number): Judgment {
   const confidence = roundScore(0.02 + random() * 0.12);
   return checkType === "duplicate"
     ? {
+        key: "j-clear-duplicate",
         sameIntent: false,
         sameObjects: false,
         appliesSameReason: null,
@@ -92,6 +93,7 @@ function clearJudgment(checkType: CheckType, random: () => number): Judgment {
         basis: "训练意图或操作对象不同，不构成重复",
       }
     : {
+        key: "j-clear-negative",
         sameIntent: null,
         sameObjects: null,
         appliesSameReason: false,
@@ -125,6 +127,7 @@ export function buildDecisionLogs(
       index,
       index === duplicateMatchIndex
         ? {
+            key: `j${index + 1}`,
             sameIntent: true,
             sameObjects: true,
             appliesSameReason: null,
@@ -201,6 +204,7 @@ export function buildDecisionLogs(
       index,
       index === negativeMatchIndex
         ? {
+            key: `j${index + 1}`,
             sameIntent: null,
             sameObjects: null,
             appliesSameReason: true,

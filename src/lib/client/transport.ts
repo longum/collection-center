@@ -1,5 +1,6 @@
 /**
- * 数据模式切换：`NEXT_PUBLIC_DATA_MODE=mock|api`，默认 mock。
+ * 数据模式切换：`NEXT_PUBLIC_DATA_MODE=mock|api`，默认 api（同源 `/api`，带 Cookie）。
+ * 只有显式设置 `mock` 时才启用本地 fixtures。
  * 页面只调用 `request` / `download`，不关心背后是 mock 还是真实接口。
  */
 import { ApiError } from "./errors";
@@ -8,7 +9,7 @@ import { mockDownload, mockRequest } from "./mock/router";
 import type { DownloadResult } from "./types";
 
 export const DATA_MODE: "mock" | "api" =
-  process.env.NEXT_PUBLIC_DATA_MODE === "api" ? "api" : "mock";
+  process.env.NEXT_PUBLIC_DATA_MODE === "mock" ? "mock" : "api";
 
 export function isMockMode(): boolean {
   return DATA_MODE === "mock";

@@ -160,13 +160,27 @@ function detailText(details: Record<string, unknown>): string {
   if (typeof maxRows === "number") parts.push(`单次上限 ${maxRows} 条`);
   const conflictingName = details.conflictingName;
   if (typeof conflictingName === "string") parts.push(`冲突名称：${conflictingName}`);
+  const materialId = details.materialId;
+  if (typeof materialId === "string") parts.push(`已存在的物料：${materialId}`);
+  const status = details.status;
+  if (typeof status === "string") parts.push(`当前状态：${status}`);
+  const resolution = details.resolution;
+  if (typeof resolution === "string") parts.push(`解析状态：${resolution}`);
+  const label = details.label;
+  if (typeof label === "string") parts.push(`标注：${AUDIT_LABEL_TEXT[label] ?? label}`);
+  const auditId = details.auditId;
+  if (typeof auditId === "string") parts.push(`审计样本：${auditId}`);
   return parts.join("；");
 }
+const AUDIT_LABEL_TEXT: Record<string, string> = {
+  correct_discard: "舍弃正确",
+  false_positive: "误杀",
+};
 
 /** 把错误翻译成给运营看的中文句子，附带可追溯的请求 ID。 */
 export function describeError(error: unknown): string {
   if (error instanceof ApiError) {
-    const base = CODE_MESSAGES[error.code] ?? error.message ?? "请求失败。";
+    const base = CODE_MESSAGES[error.code] || error.message || "请求失败。";
     const extra = detailText(error.details);
     const retry =
       error.retryAfterSeconds != null ? `建议 ${error.retryAfterSeconds} 秒后重试。` : "";

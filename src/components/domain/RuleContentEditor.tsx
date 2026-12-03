@@ -93,7 +93,7 @@ export function RuleContentEditor({
                 <TextInput
                   className="mono"
                   value={entry.key ?? ""}
-                  maxLength={64}
+                  maxLength={120}
                   disabled={disabled}
                   placeholder="留空自动生成"
                   invalid={Boolean(errors[`${index}.key`])}

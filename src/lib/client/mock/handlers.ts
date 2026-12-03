@@ -7,6 +7,7 @@ import type {
   Batch,
   Category,
   CheckType,
+  DecisionTarget,
   EvaluationExportRow,
   EvaluationSnapshot,
   Material,
@@ -1072,7 +1073,7 @@ function evaluationSnapshot(
   const decision = decisionById(task, decisionId) ?? matchedDecision(task);
   if (!decision) fail(404, "NOT_FOUND", "判定日志不存在");
   return {
-    target: decision.targetSnapshot,
+    target: decision.targetSnapshot as unknown as DecisionTarget,
     candidates: decision.candidates,
     policyVersion: decision.policyVersion,
     judgeVersion: decision.judgeVersion,
@@ -1501,7 +1502,7 @@ export const exportEvaluation: Handler = ({ state, query }) => {
       expectedMatch: item.expectedMatch,
       labeledBy: item.labeledBy,
       createdAt: item.createdAt,
-      snapshot: item.snapshot,
+      snapshot: item.snapshot as unknown as Record<string, unknown>,
     };
     return JSON.stringify(row);
   });

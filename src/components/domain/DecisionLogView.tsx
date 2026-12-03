@@ -2,10 +2,34 @@
 
 import { useState } from "react";
 import { formatScore, formatShortDateTime } from "@/lib/client/labels";
-import type { DecisionCandidate, DecisionLog } from "@/lib/client/types";
+import type { DecisionCandidate, DecisionLog, DecisionTarget } from "@/lib/client/types";
 import { CheckTypeTag, OutcomeBadge, TaskStatusBadge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
+
+/** 契约把快照定义为开放 record，展示时只读取已知字段。 */
+function readTarget(log: DecisionLog): DecisionTarget {
+  const snapshot = log.targetSnapshot;
+  const strings = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  const steps = Array.isArray(snapshot.steps)
+    ? snapshot.steps
+        .map((step) => {
+          if (typeof step === "string") return step;
+          if (step && typeof step === "object" && typeof (step as { text?: unknown }).text === "string") {
+            return (step as { text: string }).text;
+          }
+          return "";
+        })
+        .filter(Boolean)
+    : [];
+  const materialNames = strings(snapshot.materialNames);
+  return {
+    name: typeof snapshot.name === "string" ? snapshot.name : "",
+    steps,
+    materialNames: materialNames.length > 0 ? materialNames : strings(snapshot.materials),
+  };
+}
 
 function CandidateRow({
   candidate,
@@ -23,7 +47,7 @@ function CandidateRow({
           <span className="strong truncate" title={candidate.name}>
             {candidate.name}
           </span>
-          <TaskStatusBadge status={candidate.status} />
+          {candidate.status ? <TaskStatusBadge status={candidate.status} /> : null}
           {matched ? <span className="badge danger">命中</span> : null}
         </div>
         {candidate.negativeReason ? (
@@ -64,6 +88,7 @@ export function DecisionLogCard({
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  const target = readTarget(log);
   return (
     <div className="decision">
       <div className="decision-head">
@@ -101,16 +126,16 @@ export function DecisionLogCard({
               判定对象（生成时的原始文本）
             </div>
             <div className="diff-entry">
-              <div className="strong">{log.targetSnapshot.name}</div>
+              <div className="strong">{target.name}</div>
               <ol className="step-list" style={{ marginTop: 6 }}>
-                {log.targetSnapshot.steps.map((step, index) => (
+                {target.steps.map((step, index) => (
                   <li key={index} className="text-xs muted">
                     {index + 1}. {step}
                   </li>
                 ))}
               </ol>
               <div className="row-wrap" style={{ marginTop: 6 }}>
-                {log.targetSnapshot.materialNames.map((name) => (
+                {target.materialNames.map((name) => (
                   <span key={name} className="tag">
                     {name}
                   </span>

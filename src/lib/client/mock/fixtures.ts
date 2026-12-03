@@ -8,6 +8,7 @@ import type {
   Category,
   CategoryRunState,
   CheckType,
+  DecisionTarget,
   Material,
   PurchaseStatus,
   RuleEntry,
@@ -1782,7 +1783,7 @@ export function buildSeedState(referenceMs: number = Date.now()): MockState {
     const log =
       task.decisionLogs.find((item) => item.checkType === checkType) ?? task.decisionLogs[0];
     return {
-      target: log.targetSnapshot,
+      target: log.targetSnapshot as unknown as DecisionTarget,
       candidates: log.candidates,
       policyVersion: log.policyVersion,
       judgeVersion: log.judgeVersion,

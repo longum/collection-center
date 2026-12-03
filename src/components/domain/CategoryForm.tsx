@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { categoryFormSchema, zodFieldErrors } from "@/lib/client/forms";
+import { describeError } from "@/lib/client/errors";
 import type { Category, CategoryCreateInput, CategoryPatchInput, TaskInput } from "@/lib/client/types";
 import { Button } from "../ui/Button";
 import { Checkbox, Field, Textarea, TextInput } from "../ui/Form";
@@ -263,7 +264,7 @@ export function CategoryForm({
         />
       ) : null}
 
-      {error ? <Notice tone="danger">{String((error as Error)?.message ?? error)}</Notice> : null}
+      {error ? <Notice tone="danger">{describeError(error)}</Notice> : null}
 
       <div className="form-actions">
         {onCancel ? (
