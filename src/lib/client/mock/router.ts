@@ -97,6 +97,7 @@ const routes: Route[] = [
   // mock 自管理
   { method: "POST", pattern: "/__mock/reset", handler: handlers.resetMock },
   { method: "POST", pattern: "/__mock/faults", handler: handlers.setFaults },
+  { method: "GET", pattern: "/__mock/faults", handler: handlers.getFaults },
   { method: "POST", pattern: "/__mock/advance", handler: handlers.advanceMock },
 ];
 
@@ -133,6 +134,8 @@ export function setMockLatency(ms: number): void {
 
 async function delay(): Promise<void> {
   if (latencyMs <= 0) return;
+  // 页面隐藏时浏览器会节流定时器，这里直接放行，避免演示数据在后台标签页里卡住
+  if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
   await new Promise((resolve) => setTimeout(resolve, latencyMs + Math.random() * 60));
 }
 

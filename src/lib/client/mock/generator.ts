@@ -13,7 +13,7 @@ import {
   type SlotKind,
 } from "./core";
 import { buildDecisionLogs } from "./decisions";
-import { newId, seededRandom } from "./ids";
+import { newId, seededRandom, stableId } from "./ids";
 import { normalizeName, similarity } from "./text";
 import { createTask } from "./tasks";
 
@@ -264,6 +264,15 @@ const MUTATIONS: [string, string][] = [
   ["放入", "放到"],
   ["抓取", "拿起"],
   ["取出", "拿出"],
+  ["收回", "放回"],
+  ["补充", "添加"],
+  ["整理", "归整"],
+  ["回收", "收走"],
+  ["贴到", "粘贴到"],
+  ["插入", "放进"],
+  ["端到", "送到"],
+  ["摆正", "摆齐"],
+  ["擦洗", "擦拭"],
 ];
 
 function applyVariants(template: CandidateTemplate, first: string, second: string): TaskInput {
@@ -278,11 +287,17 @@ function applyVariants(template: CandidateTemplate, first: string, second: strin
   };
 }
 
+const CONTAINER_HINTS = ["盒", "架", "托盘", "箱", "筒", "篮", "垫", "格", "槽", "筐"];
+
+function isContainerLike(name: string): boolean {
+  return CONTAINER_HINTS.some((hint) => name.includes(hint));
+}
+
 function mutateText(text: string): string {
   for (const [from, to] of MUTATIONS) {
     if (text.includes(from)) return text.replace(from, to);
   }
-  return `${text}（复核版）`;
+  return `${text}（同义改写）`;
 }
 
 function deriveFromTask(task: MockTask): TaskInput {
@@ -345,7 +360,12 @@ function pickFromPool(
   const pool = poolFor(state, category, seedKey);
   const template = pool.templates[Math.floor(random() * pool.templates.length)];
   const first = pool.variants[Math.floor(random() * pool.variants.length)];
-  let second = pool.variants[Math.floor(random() * pool.variants.length)];
+  const usesSecond = template.name.includes("{{m2}}");
+  const secondCandidates = usesSecond
+    ? pool.variants.filter((name) => name !== first && isContainerLike(name))
+    : [];
+  const secondPool = secondCandidates.length > 0 ? secondCandidates : pool.variants;
+  let second = secondPool[Math.floor(random() * secondPool.length)];
   if (second === first) {
     second = pool.variants[(pool.variants.indexOf(first) + 1) % pool.variants.length];
   }
@@ -367,10 +387,15 @@ export function revealSlot(state: MockState, batch: MockBatch, seq: number): voi
   const random = seededRandom(`${batch.id}:${seq}`);
   const roll = random();
 
-  const approvedPool = state.tasks.filter((task) => task.status === "approved");
-  const rejectedPool = state.tasks.filter(
+  const approvedAll = state.tasks.filter((task) => task.status === "approved");
+  const rejectedAll = state.tasks.filter(
     (task) => task.status === "human_rejected" && Boolean(task.negativeReason),
   );
+  // 优先从同分类取样，避免演示数据出现跨场景的违和任务
+  const approvedSame = approvedAll.filter((task) => task.categoryId === category.id);
+  const rejectedSame = rejectedAll.filter((task) => task.categoryId === category.id);
+  const approvedPool = approvedSame.length > 0 ? approvedSame : approvedAll;
+  const rejectedPool = rejectedSame.length > 0 ? rejectedSame : rejectedAll;
 
   let kind: SlotKind = "review";
   let input: TaskInput;
@@ -432,15 +457,21 @@ export function revealSlot(state: MockState, batch: MockBatch, seq: number): voi
   batch.sim.slots.push({ seq, kind, taskId: task.id, invalidCode: null });
 }
 
-const SEED_KEYS: Record<string, string> = {};
+/**
+ * 演示分类的 ID 由 `stableId("category:<seedKey>")` 生成，
+ * 这里直接反查，保证从 localStorage 恢复状态后仍能命中对应的模板池。
+ */
+const SEED_KEYS = ["kitchen", "retail", "lab", "restaurant", "office", "coldchain", "sports"];
+const ID_TO_SEED_KEY = new Map(SEED_KEYS.map((key) => [stableId(`category:${key}`), key]));
+const SEED_KEYS_BY_ID = new Map<string, string>();
 
 export function registerSeedKey(categoryId: string, seedKey: string): void {
-  SEED_KEYS[categoryId] = seedKey;
+  SEED_KEYS_BY_ID.set(categoryId, seedKey);
 }
 
 export function categorySeedKey(state: MockState, categoryId: string): string {
-  const known = SEED_KEYS[categoryId];
-  if (known) return known;
+  const registered = SEED_KEYS_BY_ID.get(categoryId) ?? ID_TO_SEED_KEY.get(categoryId);
+  if (registered) return registered;
   const category = categoryById(state, categoryId);
   return category ? category.name : categoryId;
 }

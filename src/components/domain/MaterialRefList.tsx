@@ -110,7 +110,7 @@ export function MaterialConfirmDialog({
   useEffect(() => {
     if (!open || !refItem) return;
     setMode(refItem.candidates.length > 0 ? "existing" : "new");
-    setQuery(refItem.inputName);
+    setQuery("");
     setNewName(refItem.inputName);
     setSelectedId(refItem.candidates[0]?.materialId ?? null);
   }, [open, refItem]);
@@ -140,6 +140,25 @@ export function MaterialConfirmDialog({
   if (!refItem) return null;
 
   const fieldErrors = fieldErrorMap(error);
+  // 未输入搜索词时先展示解析时的候选，避免出现空列表
+  const candidateOptions = refItem.candidates.map((candidate) => ({
+    id: candidate.materialId,
+    name: candidate.name,
+    aliases: [] as string[],
+    purchaseStatus: candidate.purchaseStatus,
+    availableQuantity: candidate.availableQuantity,
+    score: candidate.score,
+  }));
+  const options = debounced.trim()
+    ? results.map((material) => ({
+        id: material.id,
+        name: material.name,
+        aliases: material.aliases,
+        purchaseStatus: material.purchaseStatus,
+        availableQuantity: material.availableQuantity,
+        score: null as number | null,
+      }))
+    : candidateOptions;
 
   return (
     <Modal
@@ -193,18 +212,25 @@ export function MaterialConfirmDialog({
 
         {mode === "existing" ? (
           <div className="stack-2">
-            <Field label="搜索物料" hint="按名称或别名搜索，只列活跃物料">
+            <Field
+              label="搜索物料"
+              hint="默认展示解析时的候选；输入名称或别名可搜索其他活跃物料"
+            >
               <SearchInput value={query} onChange={setQuery} placeholder="输入名称或别名" />
             </Field>
             {searching ? (
               <LoadingState label="搜索中…" />
             ) : searchError ? (
               <div className="field-error">{describeError(searchError)}</div>
-            ) : results.length === 0 ? (
-              <div className="empty-cell">没有匹配的物料，可改为确认新物料</div>
+            ) : options.length === 0 ? (
+              <div className="empty-cell">
+                {debounced.trim()
+                  ? "没有匹配的物料，可改为确认新物料"
+                  : "解析时没有候选，请搜索或改为确认新物料"}
+              </div>
             ) : (
               <div className="candidate-list" role="listbox" aria-label="候选物料">
-                {results.map((material) => (
+                {options.map((material) => (
                   <label
                     key={material.id}
                     className={`candidate${selectedId === material.id ? " matched" : ""}`}
@@ -227,6 +253,9 @@ export function MaterialConfirmDialog({
                     <span className="row" style={{ gap: 6 }}>
                       <PurchaseStatusBadge status={material.purchaseStatus} />
                       <span className="muted text-xs tabular">库存 {material.availableQuantity}</span>
+                      {material.score !== null ? (
+                        <span className="mono muted-2">{material.score.toFixed(3)}</span>
+                      ) : null}
                     </span>
                   </label>
                 ))}

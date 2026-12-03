@@ -1526,6 +1526,8 @@ export const setFaults: Handler = ({ state, body }) => {
   return { faults: state.faults };
 };
 
+export const getFaults: Handler = ({ state }) => ({ faults: state.faults });
+
 export const advanceMock: Handler = ({ state }) => {
   advanceAll(state, nowMs());
   return { ok: true };

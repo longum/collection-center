@@ -411,10 +411,10 @@ function ReviewDetail({ taskId }: { taskId: string }) {
   const goNext = useCallback(
     (message: string) => {
       toast.success(message);
+      queueState.reload();
       if (nextTask) {
         router.push(`/review/${nextTask.id}`);
       } else {
-        queueState.reload();
         taskState.reload();
       }
     },

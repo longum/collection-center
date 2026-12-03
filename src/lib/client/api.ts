@@ -356,6 +356,12 @@ export const api = {
     reset(): Promise<{ ok: boolean }> {
       return request<{ ok: boolean }>({ method: "POST", path: "/__mock/reset", body: {} });
     },
+    getFaults(): Promise<{ faults: Record<string, boolean> }> {
+      return request<{ faults: Record<string, boolean> }>({
+        method: "GET",
+        path: "/__mock/faults",
+      });
+    },
     setFaults(faults: Record<string, boolean>): Promise<{ faults: Record<string, boolean> }> {
       return request<{ faults: Record<string, boolean> }>({
         method: "POST",

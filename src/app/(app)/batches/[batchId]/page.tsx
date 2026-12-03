@@ -353,6 +353,7 @@ function BatchDetail({ batchId }: { batchId: string }) {
             });
         }}
         pending={submit.pending}
+        confirmDisabled={Boolean(submitBlockedReason)}
         title="提交批次？"
         description={
           submitBlockedReason ??

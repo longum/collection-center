@@ -50,23 +50,27 @@ export function MockDevPanel({ open, onClose }: { open: boolean; onClose: () => 
 
   useEffect(() => {
     if (!open) return;
-    const state = window.localStorage.getItem("cc.mock.faults");
-    if (state) {
-      try {
-        setFaults(JSON.parse(state) as Record<string, boolean>);
-      } catch {
-        setFaults({});
-      }
-    }
+    let cancelled = false;
+    api.mock
+      .getFaults()
+      .then((result) => {
+        if (!cancelled) setFaults(result.faults);
+      })
+      .catch(() => {
+        if (!cancelled) setFaults({});
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [open]);
 
   const toggle = async (key: string, value: boolean) => {
     const next = { ...faults, [key]: value };
     setFaults(next);
-    window.localStorage.setItem("cc.mock.faults", JSON.stringify(next));
     setPending(true);
     try {
-      await api.mock.setFaults({ [key]: value });
+      const result = await api.mock.setFaults({ [key]: value });
+      setFaults(result.faults);
       toast.info(value ? `已开启：${FAULTS.find((item) => item.key === key)?.label}` : "已关闭故障注入");
     } catch (error) {
       toast.error("设置失败", describeError(error));
@@ -79,7 +83,6 @@ export function MockDevPanel({ open, onClose }: { open: boolean; onClose: () => 
     setResetting(true);
     try {
       await api.mock.reset();
-      window.localStorage.removeItem("cc.mock.faults");
       setFaults({});
       toast.success("演示数据已重置", "所有分类、批次、任务与审计样本恢复到初始状态。");
       onClose();
