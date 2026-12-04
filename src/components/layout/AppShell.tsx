@@ -5,7 +5,6 @@ import {
   AuditOutlined,
   DashboardOutlined,
   DatabaseOutlined,
-  ExperimentOutlined,
   BugOutlined,
   LogoutOutlined,
   MoonOutlined,
@@ -66,7 +65,6 @@ const NAV: { key: string; label: string; children: NavLeaf[] }[] = [
     label: "任务生产",
     children: [
       { key: "/categories", label: "分类与规则", icon: <AppstoreOutlined />, roles: [OPS], keywords: "分类 规则 配置" },
-      { key: "/rules", label: "规则版本", icon: <ExperimentOutlined />, roles: [OPS], keywords: "diff 回滚 版本" },
       { key: "/batches", label: "任务生成", icon: <ThunderboltOutlined />, roles: [OPS], keywords: "批次 发起 进度" },
       { key: "/review", label: "人工审核", icon: <AuditOutlined />, roles: [OPS], keywords: "裁决 通过 拒绝" },
       { key: "/audit", label: "机器舍弃审计", icon: <BugOutlined />, roles: [OPS], keywords: "抽样 标注 评估集" },

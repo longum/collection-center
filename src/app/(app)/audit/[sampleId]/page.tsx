@@ -11,6 +11,7 @@ import {
   Flex,
   Form,
   Input,
+  Modal,
   Radio,
   Space,
   Tag,
@@ -41,6 +42,7 @@ interface LabelValues {
 function AuditSampleDetail({ sampleId }: { sampleId: string }) {
   const { message } = App.useApp();
   const [restoreOpen, setRestoreOpen] = useState(false);
+  const [labelOpen, setLabelOpen] = useState(false);
   const [form] = Form.useForm<LabelValues>();
 
   const state = useAsync(
@@ -172,67 +174,21 @@ function AuditSampleDetail({ sampleId }: { sampleId: string }) {
                   )}
                 </>
               ) : (
-                <Form<LabelValues>
-                  form={form}
-                  layout="vertical"
-                  initialValues={{ label: "correct_discard", note: "" }}
-                  onFinish={(values) => {
-                    void labelMutation
-                      .run(values)
-                      .then((updated) => {
-                        message.success(
-                          updated.label === "false_positive"
-                            ? "已标注为误杀，标注已追加到评估集"
-                            : "已标注为舍弃正确，标注已追加到评估集",
-                        );
-                        state.setData(updated);
-                      })
-                      .catch((error: unknown) => {
-                        message.error(describeError(error));
-                        state.reload();
-                      });
-                  }}
-                >
-                  <Form.Item label="判定结论" name="label">
-                    <Radio.Group
-                      options={[
-                        {
-                          value: "correct_discard",
-                          label: "舍弃正确（机器判定没问题，这条任务确实该舍弃）",
-                        },
-                        {
-                          value: "false_positive",
-                          label: "误杀（这条任务本该通过，机器判错了）",
-                        },
-                      ]}
-                    />
-                  </Form.Item>
-                  <Form.Item
-                    label="备注（可选）"
-                    name="note"
-                    extra="最多 2000 字，会进入评估集快照。"
-                  >
-                    <Input.TextArea
-                      rows={4}
-                      maxLength={2000}
-                      showCount
-                      placeholder="说明判断依据，例如操作对象其实不同"
-                    />
-                  </Form.Item>
+                <Space orientation="vertical" size={12} style={{ width: "100%" }}>
                   <Alert
-                    type="warning"
+                    type="info"
                     showIcon
-                    title="操作后果"
-                    description="标注立即生效且不可修改；会追加一条评估样本，供判定模型改动前验证；标为误杀后可以恢复任务，标为舍弃正确则不能恢复。"
-                    style={{ marginBottom: 16 }}
+                    title="这条样本还没有标注"
+                    description="标注后立即生效且不可修改，会追加到评估集供判定模型改动前验证。"
                   />
-                  <Button type="primary" htmlType="submit" block loading={labelMutation.pending}>
-                    提交标注
+                  <Button type="primary" block onClick={() => setLabelOpen(true)}>
+                    标注样本
                   </Button>
-                </Form>
+                </Space>
               )}
             </Space>
           </Card>
+
 
           <Card title="抽样信息">
             <Descriptions column={1} size="small">
@@ -248,6 +204,64 @@ function AuditSampleDetail({ sampleId }: { sampleId: string }) {
           </Card>
         </Space>
       </div>
+
+      <Modal
+        open={labelOpen}
+        onCancel={labelMutation.pending ? undefined : () => setLabelOpen(false)}
+        title="标注审计样本"
+        width={560}
+        centered
+        okText="提交标注"
+        cancelText="取消"
+        okButtonProps={{ loading: labelMutation.pending }}
+        onOk={() => form.submit()}
+      >
+        <Form<LabelValues>
+          form={form}
+          layout="vertical"
+          initialValues={{ label: "correct_discard", note: "" }}
+          onFinish={(values) => {
+            void labelMutation
+              .run(values)
+              .then((updated) => {
+                message.success(
+                  updated.label === "false_positive"
+                    ? "已标注为误杀，标注已追加到评估集"
+                    : "已标注为舍弃正确，标注已追加到评估集",
+                );
+                setLabelOpen(false);
+                state.setData(updated);
+              })
+              .catch((error: unknown) => {
+                message.error(describeError(error));
+                state.reload();
+              });
+          }}
+        >
+          <Form.Item label="判定结论" name="label">
+            <Radio.Group
+              options={[
+                { value: "correct_discard", label: "舍弃正确（机器判定没问题，这条任务确实该舍弃）" },
+                { value: "false_positive", label: "误杀（这条任务本该通过，机器判错了）" },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item label="备注（可选）" name="note" extra="最多 2000 字，会进入评估集快照。">
+            <Input.TextArea
+              rows={4}
+              maxLength={2000}
+              showCount
+              placeholder="说明判断依据，例如操作对象其实不同"
+            />
+          </Form.Item>
+          <Alert
+            type="warning"
+            showIcon
+            title="操作后果"
+            description="标注立即生效且不可修改；会追加一条评估样本；标为误杀后可以恢复任务，标为舍弃正确则不能恢复。"
+          />
+        </Form>
+      </Modal>
 
       <RestoreTaskDialog
         open={restoreOpen}

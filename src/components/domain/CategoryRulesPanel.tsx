@@ -209,7 +209,7 @@ export function CategoryRulesPanel({
   if (versions.loading && !versions.data) {
     return (
       <div style={{ display: "grid", placeItems: "center", minHeight: 200 }}>
-        <Spin tip="正在加载规则版本…">
+        <Spin description="正在加载规则版本…">
           <div style={{ width: 1, height: 1 }} />
         </Spin>
       </div>

@@ -19,7 +19,7 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CategoryForm, emptyCategoryForm } from "@/components/domain/CategoryForm";
+import { CategoryForm, categoryToForm, emptyCategoryForm } from "@/components/domain/CategoryForm";
 import { RequireRole } from "@/components/layout/RequireRole";
 import { LoadError } from "@/components/ui/AsyncState";
 import { PageHeader, PageStack } from "@/components/ui/Page";
@@ -28,7 +28,7 @@ import { api } from "@/lib/client/api";
 import { describeError } from "@/lib/client/errors";
 import { useDebouncedValue, useDocumentTitle, useMutation, usePagedList } from "@/lib/client/hooks";
 import { formatShortDateTime, shortId } from "@/lib/client/labels";
-import type { Category, CategoryCreateInput, CategoryRunState } from "@/lib/client/types";
+import type { Category, CategoryCreateInput, CategoryPatchInput, CategoryRunState } from "@/lib/client/types";
 
 function CategoryList() {
   const { message } = App.useApp();
@@ -36,6 +36,7 @@ function CategoryList() {
   const [runState, setRunState] = useState<CategoryRunState | "">("");
   const [enabled, setEnabled] = useState<"" | "true" | "false">("");
   const [createOpen, setCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<Category | null>(null);
   const debouncedQuery = useDebouncedValue(query, 250);
 
   const fetcher = useCallback(
@@ -68,6 +69,10 @@ function CategoryList() {
 
   const create = useMutation(async (payload: CategoryCreateInput) => api.categories.create(payload));
 
+  const patch = useMutation(async (category: Category, payload: CategoryPatchInput) =>
+    api.categories.patch(category.id, payload),
+  );
+
   const toggle = useMutation(async (category: Category) =>
     api.categories.patch(category.id, {
       revision: category.revision,
@@ -80,6 +85,18 @@ function CategoryList() {
       const created = await create.run(payload);
       message.success(`分类「${created.name}」已创建`);
       setCreateOpen(false);
+      list.reload();
+    } catch (error) {
+      message.error(describeError(error));
+    }
+  };
+
+  const submitEdit = async (payload: CategoryPatchInput) => {
+    if (!editing) return;
+    try {
+      const updated = await patch.run(editing, payload);
+      message.success(`分类配置已保存，修订号 ${updated.revision}`);
+      setEditing(null);
       list.reload();
     } catch (error) {
       message.error(describeError(error));
@@ -147,7 +164,7 @@ function CategoryList() {
     {
       title: "操作",
       key: "actions",
-      width: 150,
+      width: 190,
       fixed: "right",
       render: (_, category) => (
         <Space size={4} style={{ whiteSpace: "nowrap" }}>
@@ -156,6 +173,16 @@ function CategoryList() {
               详情
             </Button>
           </Link>
+          <Button
+            size="small"
+            type="link"
+            style={{ paddingInline: 4 }}
+            disabled={category.activeBatchId !== null}
+            title={category.activeBatchId ? "分类运行中，配置已冻结" : undefined}
+            onClick={() => setEditing(category)}
+          >
+            编辑
+          </Button>
           <Popconfirm
             title={category.enabled ? "停用这个分类？" : "启用这个分类？"}
             description={
@@ -200,6 +227,7 @@ function CategoryList() {
         description="每个分类有一份生成配置和一组否定规则。同一分类串行运行：上一批提交、规则更新完成并生效后才能发起下一批。"
         extra={
           <>
+            <Button href="/rules">规则版本总览</Button>
             <Button icon={<ReloadOutlined />} onClick={list.reload} loading={list.loading}>
               刷新
             </Button>
@@ -343,6 +371,44 @@ function CategoryList() {
           error={create.error}
           onSubmit={(payload) => void submitCreate(payload as CategoryCreateInput)}
         />
+      </Drawer>
+
+      <Drawer
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        title={editing ? `编辑分类 · ${editing.name}` : "编辑分类"}
+        size={640}
+        destroyOnHidden
+        footer={
+          <Flex justify="flex-end" gap={8}>
+            <Button onClick={() => setEditing(null)} disabled={patch.pending}>
+              取消
+            </Button>
+            <Button
+              type="primary"
+              htmlType="submit"
+              form="category-edit-list"
+              loading={patch.pending}
+              disabled={editing?.activeBatchId !== null}
+            >
+              保存配置
+            </Button>
+          </Flex>
+        }
+      >
+        {editing ? (
+          <CategoryForm
+            key={editing.id}
+            mode="edit"
+            formId="category-edit-list"
+            category={editing}
+            initial={categoryToForm(editing)}
+            locked={editing.activeBatchId !== null}
+            pending={patch.pending}
+            error={patch.error}
+            onSubmit={(payload) => void submitEdit(payload as CategoryPatchInput)}
+          />
+        ) : null}
       </Drawer>
     </PageStack>
   );

@@ -146,11 +146,12 @@ export function CategoryForm({
   const disabled = locked || pending;
 
   const submit = (values: CategoryFormValue) => {
+    const enabled = mode === "edit" ? Boolean(values.enabled) : true;
     const parsed = categoryFormSchema.safeParse({
       name: values.name,
       sceneDescription: values.sceneDescription,
       positiveGuidance: values.positiveGuidance,
-      enabled: values.enabled,
+      enabled,
     });
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
@@ -172,7 +173,7 @@ export function CategoryForm({
     if (mode === "create") {
       onSubmit(base);
     } else if (category) {
-      onSubmit({ revision: category.revision, enabled: parsed.data.enabled, ...base });
+      onSubmit({ revision: category.revision, enabled, ...base });
     }
   };
 
@@ -196,6 +197,7 @@ export function CategoryForm({
         />
       ) : null}
 
+      <button type="submit" aria-hidden tabIndex={-1} style={{ display: "none" }} />
       <Form.Item
         label="分类名称"
         name="name"

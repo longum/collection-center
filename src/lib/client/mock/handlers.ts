@@ -310,9 +310,9 @@ export const createCategory: Handler = ({ state, body }) => {
   const input = bodyObject(body);
   const name = textField(input, "name", { max: 120 })!;
   assertNameFree(state, name);
-  const sceneDescription = textField(input, "sceneDescription", { max: 4000, required: false }) ?? "";
+  const sceneDescription = textField(input, "sceneDescription", { max: 4000, min: 0, required: false }) ?? "";
   const positiveGuidance =
-    textField(input, "positiveGuidance", { max: 4000, required: false }) ?? "";
+    textField(input, "positiveGuidance", { max: 4000, min: 0, required: false }) ?? "";
   const examples = validateExamples(input.examples);
   const materialIds = validateMaterialIds(state, stringArray(input, "materialIds", 500), "materialIds");
 
@@ -383,12 +383,14 @@ export const patchCategory: Handler = ({ state, params, body }) => {
   if (input.sceneDescription !== undefined) {
     category.sceneDescription = textField(input, "sceneDescription", {
       max: 4000,
+      min: 0,
       required: false,
     }) ?? "";
   }
   if (input.positiveGuidance !== undefined) {
     category.positiveGuidance = textField(input, "positiveGuidance", {
       max: 4000,
+      min: 0,
       required: false,
     }) ?? "";
   }
@@ -1182,7 +1184,7 @@ export const labelAuditSample: Handler = ({ state, params, body }) => {
   if (label !== "correct_discard" && label !== "false_positive") {
     validationError([{ path: "label", message: "label 必须是 correct_discard 或 false_positive" }]);
   }
-  const note = textField(input, "note", { max: 2000, required: false }) ?? null;
+  const note = textField(input, "note", { max: 2000, min: 0, required: false }) ?? null;
   const now = nowIso();
   audit.label = label;
   audit.labelNote = note;
@@ -1224,7 +1226,7 @@ export const restoreTask: Handler = ({ state, params, body }) => {
   if (input.confirmFalsePositive !== true) {
     validationError([{ path: "confirmFalsePositive", message: "必须确认这是误杀" }]);
   }
-  const note = textField(input, "note", { max: 2000, required: false }) ?? null;
+  const note = textField(input, "note", { max: 2000, min: 0, required: false }) ?? null;
   if (task.pendingMaterialCount > 0) {
     fail(409, "UNCONFIRMED_MATERIALS", "存在待确认的新物料", {
       materials: unconfirmedDetails(task),
