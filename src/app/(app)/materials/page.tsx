@@ -1,17 +1,33 @@
 "use client";
 
+import { EditOutlined, MergeCellsOutlined, PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import {
+  App,
+  Button,
+  Card,
+  Empty,
+  Flex,
+  Input,
+  Select,
+  Space,
+  Statistic,
+  Table,
+  Tabs,
+  Tag,
+  Typography,
+} from "antd";
+import type { ColumnsType } from "antd/es/table";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import {
+  MaterialEditDrawer,
+  MaterialMergeDialog,
+} from "@/components/domain/MaterialDialogs";
 import { MaterialConfirmDialog } from "@/components/domain/MaterialRefList";
-import { MaterialEditDrawer, MaterialMergeDialog } from "@/components/domain/MaterialDialogs";
 import { RequireRole } from "@/components/layout/RequireRole";
-import { PurchaseStatusBadge, TaskStatusBadge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { Card, Notice, PageHeader } from "@/components/ui/Card";
-import { DataTable, Pagination, type Column } from "@/components/ui/DataTable";
-import { Field, SearchInput, Select } from "@/components/ui/Form";
-import { ErrorState, LoadingState } from "@/components/ui/States";
-import { useToast } from "@/components/ui/Toast";
+import { LoadError, PageLoading } from "@/components/ui/AsyncState";
+import { PageHeader, PageStack } from "@/components/ui/Page";
+import { PurchaseStatusTag, TaskStatusTag } from "@/components/ui/Status";
 import { api } from "@/lib/client/api";
 import { useSession } from "@/lib/client/auth";
 import { describeError } from "@/lib/client/errors";
@@ -26,6 +42,7 @@ import { formatNumber, shortId } from "@/lib/client/labels";
 import type { MaterialListItem, MaterialRef, PurchaseStatus, TaskDetail } from "@/lib/client/types";
 
 function MaterialDirectory() {
+  const { message } = App.useApp();
   const { user } = useSession();
   const canEdit = user?.role === "material_purchasing";
 
@@ -83,210 +100,220 @@ function MaterialDirectory() {
     (material) => material.purchaseStatus === "purchased" && material.availableQuantity === 0,
   );
 
-  const columns: Column<MaterialListItem>[] = [
+  const columns: ColumnsType<MaterialListItem> = [
     {
-      key: "name",
-      header: "规范名称 / ID",
-      render: (material) => (
+      title: "规范名称 / ID",
+      dataIndex: "name",
+      render: (_, material) => (
         <div>
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              setSelectedId(material.id);
-            }}
-            style={{
-              padding: 0,
-              border: 0,
-              background: "none",
-              color: "var(--accent)",
-              font: "inherit",
-              fontWeight: 700,
-              cursor: "pointer",
-              textAlign: "left",
-            }}
-          >
-            {material.name}
-          </button>
-          <div className="cell-sub mono">{shortId(material.id)} · r{material.revision}</div>
+          <Typography.Link onClick={() => setSelectedId(material.id)}>{material.name}</Typography.Link>
+          <div className="mono" style={{ fontSize: 12, color: "rgba(128,128,128,1)" }}>
+            {shortId(material.id)} · r{material.revision}
+          </div>
         </div>
       ),
     },
     {
-      key: "aliases",
-      header: "别名",
-      render: (material) => (
-        <span className="muted truncate" style={{ display: "block", maxWidth: 220, fontSize: 11 }}>
-          {material.aliases.length > 0 ? material.aliases.join("、") : "—"}
-        </span>
+      title: "别名",
+      dataIndex: "aliases",
+      render: (aliases: string[]) => (
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {aliases.length > 0 ? aliases.join("、") : "—"}
+        </Typography.Text>
       ),
     },
     {
-      key: "status",
-      header: "采购状态",
-      render: (material) => <PurchaseStatusBadge status={material.purchaseStatus} />,
+      title: "采购状态",
+      dataIndex: "purchaseStatus",
+      width: 110,
+      render: (status: MaterialListItem["purchaseStatus"]) => <PurchaseStatusTag status={status} />,
     },
     {
-      key: "quantity",
-      header: "可用数量",
+      title: "可用数量",
+      dataIndex: "availableQuantity",
+      width: 100,
       align: "right",
-      render: (material) => (
-        <span className={`mono${material.availableQuantity === 0 ? " muted" : ""}`}>{material.availableQuantity}</span>
+      render: (value: number) => <span className="mono">{value}</span>,
+    },
+    {
+      title: "已通过任务使用数",
+      dataIndex: "approvedTaskCount",
+      width: 150,
+      align: "right",
+      render: (value: number) => <span className="mono">{formatNumber(value)}</span>,
+    },
+    {
+      title: "操作",
+      key: "actions",
+      width: 110,
+      fixed: "right",
+      render: (_, material) => (
+        <Button
+          size="small"
+          type="link"
+          onClick={(event) => {
+            event.stopPropagation();
+            setSelectedId(material.id);
+          }}
+        >
+          查看
+        </Button>
       ),
-    },
-    {
-      key: "used",
-      header: "已通过任务使用数",
-      align: "right",
-      render: (material) => <span className="mono">{formatNumber(material.approvedTaskCount)}</span>,
     },
   ];
 
   return (
-    <div className="stack-4">
-      <div className="metric-grid">
-        <div className="metric-cell">
-          <div className="metric-label">活跃物料</div>
-          <div className="metric-value">{formatNumber(all.length)}</div>
-          <div className="metric-hint">排除已合并 · 最近 100 项</div>
-        </div>
-        <div className="metric-cell">
-          <div className="metric-label">已通过任务用到</div>
-          <div className="metric-value">{formatNumber(used.length)}</div>
-          <div className="metric-hint">采购清单范围</div>
-        </div>
-        <div className="metric-cell">
-          <div className="metric-label">未采购</div>
-          <div className="metric-value warn">{formatNumber(unpurchased.length)}</div>
-          <div className="metric-hint">已通过任务已使用</div>
-        </div>
-        <div className="metric-cell">
-          <div className="metric-label">已采购 · 零库存</div>
-          <div className="metric-value">{formatNumber(zeroStock.length)}</div>
-          <div className="metric-hint">需要补货</div>
-        </div>
+    <>
+      <div className="stat-grid">
+        {[
+          { label: "活跃物料", value: formatNumber(all.length), hint: "排除已合并 · 最近 100 项" },
+          { label: "已通过任务用到", value: formatNumber(used.length), hint: "采购清单范围" },
+          { label: "未采购", value: formatNumber(unpurchased.length), hint: "已通过任务已使用" },
+          { label: "已采购 · 零库存", value: formatNumber(zeroStock.length), hint: "需要补货" },
+        ].map((item) => (
+          <Card key={item.label} size="small">
+            <Statistic title={item.label} value={item.value} />
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {item.hint}
+            </Typography.Text>
+          </Card>
+        ))}
       </div>
 
       {!canEdit ? (
-        <Notice tone="info">
-          当前角色是任务运营：可以搜索和查看物料，采购状态、可用数量与合并由物料采买维护。
-        </Notice>
+        <Tag color="processing" style={{ whiteSpace: "normal", padding: "4px 8px" }}>
+          当前角色是任务运营：可以搜索和查看物料；采购状态、可用数量与合并由物料采买维护。
+        </Tag>
       ) : null}
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 310px", gap: 14, minWidth: 0 }}>
+      <div className="split-grid">
         <Card
           title="物料目录"
-          bodyClassName="flush"
-          actions={<span className="badge info">全部活跃物料</span>}
+          extra={<Tag color="processing">全部活跃物料</Tag>}
+          styles={{ body: { padding: 0 } }}
         >
-          <div className="filter-bar">
-            <Field label="名称或别名">
-              <SearchInput value={query} onChange={setQuery} placeholder="搜索物料快照" />
-            </Field>
-            <Field label="采购状态">
+          <Flex wrap gap={12} align="flex-end" style={{ padding: 16 }}>
+            <div>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                名称或别名
+              </Typography.Text>
+              <Input
+                allowClear
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="搜索物料"
+                style={{ width: 200, display: "block" }}
+              />
+            </div>
+            <div>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                采购状态
+              </Typography.Text>
               <Select
                 value={purchaseStatus}
-                onChange={(event) => setPurchaseStatus(event.target.value as PurchaseStatus | "")}
-              >
-                <option value="">全部状态</option>
-                <option value="purchased">已采购</option>
-                <option value="unpurchased">未采购</option>
-              </Select>
-            </Field>
-            <div className="filter-actions">
-              <Button size="sm" icon="refresh" onClick={list.reload} loading={list.loading}>
-                刷新
-              </Button>
-              {canEdit ? (
-                <Button size="sm" variant="primary" icon="plus" onClick={() => setCreating(true)}>
-                  新增物料
-                </Button>
-              ) : null}
+                onChange={setPurchaseStatus}
+                style={{ width: 140, display: "block" }}
+                options={[
+                  { value: "", label: "全部状态" },
+                  { value: "purchased", label: "已采购" },
+                  { value: "unpurchased", label: "未采购" },
+                ]}
+              />
             </div>
-          </div>
-
-          <DataTable
-            columns={columns}
-            rows={list.items}
-            rowKey={(material) => material.id}
-            loading={list.loading}
-            error={list.error}
-            onRetry={list.reload}
-            onRowClick={(material) => setSelectedId(material.id)}
-            selectedKey={selectedId}
-            dense
-            empty={<div className="empty-cell">没有符合条件的物料</div>}
-          />
-          {!list.loading && !list.error ? (
-            <Pagination
-              loaded={list.items.length}
-              hasMore={list.hasMore}
-              loadingMore={list.loadingMore}
-              onLoadMore={list.loadMore}
-            />
+            <div style={{ flex: "1 1 auto" }} />
+            <Button icon={<ReloadOutlined />} onClick={list.reload} loading={list.loading}>
+              刷新
+            </Button>
+            {canEdit ? (
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>
+                新增物料
+              </Button>
+            ) : null}
+          </Flex>
+          {list.error ? (
+            <div style={{ paddingInline: 16 }}>
+              <LoadError error={list.error} onRetry={list.reload} />
+            </div>
           ) : null}
-          <div className="row-between" style={{ padding: "8px 10px", borderTop: "1px solid var(--line)" }}>
-            <span className="muted" style={{ fontSize: 11 }}>{list.items.length} 项已加载</span>
-            <span className="muted" style={{ fontSize: 11 }}>已通过任务按物料 ID 去重</span>
-          </div>
+          <Table<MaterialListItem>
+            rowKey="id"
+            size="middle"
+            columns={columns}
+            dataSource={list.items}
+            loading={list.loading}
+            scroll={{ x: 840 }}
+            pagination={{ pageSize: 10, showSizeChanger: false, showTotal: (total) => `共 ${total} 项已加载` }}
+            onRow={(material) => ({ onClick: () => setSelectedId(material.id) })}
+            rowClassName={(material) =>
+              material.id === selectedId ? "ant-table-row-selected" : ""
+            }
+            locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有符合条件的物料" /> }}
+            footer={() =>
+              list.hasMore ? (
+                <Button block loading={list.loadingMore} onClick={list.loadMore}>
+                  加载更多
+                </Button>
+              ) : (
+                <span style={{ color: "rgba(128,128,128,1)", fontSize: 12 }}>
+                  {list.items.length} 项已加载 · 已通过任务按物料 ID 去重
+                </span>
+              )
+            }
+          />
         </Card>
 
-        <div className="stack-4" style={{ minWidth: 0 }}>
+        <Space orientation="vertical" size={16} style={{ width: "100%" }}>
           {selected ? (
             <Card
               title="物料详情"
-              sub={
-                <>
-                  <span className="mono">{shortId(selected.id)}</span> · 修订 <span className="mono">r{selected.revision}</span>
-                </>
-              }
-              actions={<PurchaseStatusBadge status={selected.purchaseStatus} />}
+              extra={<PurchaseStatusTag status={selected.purchaseStatus} />}
             >
-              <div className="stack-3">
-                <strong style={{ fontSize: 16 }}>{selected.name}</strong>
-                <span className="muted" style={{ fontSize: 11 }}>
-                  别名 · {selected.aliases.length > 0 ? selected.aliases.join("、") : "无"}
-                </span>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                  <div className="stack-2">
-                    <span className="muted" style={{ fontSize: 11 }}>可用数量</span>
-                    <span className="mono" style={{ fontSize: 19, fontWeight: 750 }}>{selected.availableQuantity}</span>
-                  </div>
-                  <div className="stack-2">
-                    <span className="muted" style={{ fontSize: 11 }}>已通过任务使用数</span>
-                    <span className="mono" style={{ fontSize: 19, fontWeight: 750 }}>{formatNumber(selected.approvedTaskCount)}</span>
-                  </div>
+              <Space orientation="vertical" size={12} style={{ width: "100%" }}>
+                <div>
+                  <Typography.Title level={5} style={{ margin: 0 }}>
+                    {selected.name}
+                  </Typography.Title>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    <span className="mono">{shortId(selected.id)}</span> · 修订{" "}
+                    <span className="mono">r{selected.revision}</span>
+                  </Typography.Text>
                 </div>
-                <div className="row-wrap">
-                  <Button size="sm" onClick={() => setEditing(selected)} disabled={!canEdit}>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  别名 · {selected.aliases.length > 0 ? selected.aliases.join("、") : "无"}
+                </Typography.Text>
+                <Flex gap={16}>
+                  <Statistic title="可用数量" value={selected.availableQuantity} />
+                  <Statistic title="已通过使用数" value={selected.approvedTaskCount} />
+                </Flex>
+                <Space wrap>
+                  <Button size="small" icon={<EditOutlined />} onClick={() => setEditing(selected)} disabled={!canEdit}>
                     编辑物料
                   </Button>
-                  <Button size="sm" variant="ghost" icon="merge" onClick={() => setMergeSource(selected)} disabled={!canEdit}>
+                  <Button
+                    size="small"
+                    icon={<MergeCellsOutlined />}
+                    onClick={() => setMergeSource(selected)}
+                    disabled={!canEdit}
+                  >
                     合并重复
                   </Button>
-                </div>
-              </div>
+                </Space>
+              </Space>
             </Card>
           ) : (
             <Card title="物料详情">
-              <div className="empty-cell">选择左侧任一物料。</div>
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="选择左侧任一物料" />
             </Card>
           )}
 
-          <Card title="目录治理" sub="开放词表 · 先检索再新建">
-            <div className="stack-2" style={{ fontSize: 11, color: "var(--muted)", lineHeight: 1.6 }}>
-              <span>· 别名与主名共用一个名称空间。</span>
-              <span>· 合并后源物料转为重定向，任务引用改为规范 ID。</span>
-              <span>· 采购状态与可用数量分别维护。</span>
-            </div>
+          <Card title="目录治理" extra="开放词表 · 先检索再新建">
+            <Typography.Paragraph type="secondary" style={{ marginBottom: 0, fontSize: 12 }}>
+              · 别名与主名共用一个名称空间。
+              <br />· 合并后源物料转为重定向，任务引用改为规范 ID。
+              <br />· 采购状态与可用数量分别维护。
+            </Typography.Paragraph>
           </Card>
-
-          <Card title="待确认物料" sub="审核与恢复前必须先核对">
-            <a href="/materials?tab=pending" className="btn btn-sm">
-              查看待确认列表
-            </a>
-          </Card>
-        </div>
+        </Space>
       </div>
 
       <MaterialEditDrawer
@@ -312,7 +339,7 @@ function MaterialDirectory() {
           stats.reload();
         }}
       />
-    </div>
+    </>
   );
 }
 
@@ -323,7 +350,7 @@ interface PendingRow {
 }
 
 function PendingMaterials() {
-  const toast = useToast();
+  const { message } = App.useApp();
   const [target, setTarget] = useState<{ task: TaskDetail; ref: MaterialRef } | null>(null);
 
   const load = useCallback(async (signal: AbortSignal) => {
@@ -360,8 +387,8 @@ function PendingMaterials() {
       }),
   );
 
-  if (loading && !data) return <LoadingState label="正在汇总待确认物料…" />;
-  if (error) return <ErrorState error={error} onRetry={reload} />;
+  if (loading && !data) return <PageLoading label="正在汇总待确认物料…" />;
+  if (error) return <LoadError error={error} onRetry={reload} />;
   if (!data) return null;
 
   const rows: PendingRow[] = data.details.map((task) => ({
@@ -372,11 +399,11 @@ function PendingMaterials() {
     refs: task.materials.filter((ref) => ref.resolution === "pending"),
   }));
 
-  const columns: Column<PendingRow>[] = [
+  const columns: ColumnsType<PendingRow> = [
     {
+      title: "任务",
       key: "task",
-      header: "任务",
-      render: (row) => (
+      render: (_, row) => (
         <div>
           <Link
             href={
@@ -384,40 +411,40 @@ function PendingMaterials() {
                 ? `/review/${row.task.id}`
                 : `/tasks/machine-discarded/${row.task.id}`
             }
-            className="cell-primary"
           >
             {row.task.name}
           </Link>
-          <div className="cell-sub">{row.categoryName}</div>
+          <div style={{ color: "rgba(128,128,128,1)", fontSize: 12 }}>{row.categoryName}</div>
         </div>
       ),
     },
     {
+      title: "任务状态",
       key: "status",
-      header: "任务状态",
-      render: (row) => <TaskStatusBadge status={row.task.status} />,
+      width: 110,
+      render: (_, row) => <TaskStatusTag status={row.task.status} />,
     },
     {
+      title: "待确认物料",
       key: "refs",
-      header: "待确认物料",
-      render: (row) => (
-        <div className="stack-2">
+      render: (_, row) => (
+        <Space orientation="vertical" size={4}>
           {row.refs.map((ref) => (
-            <div key={ref.refId} className="row-wrap" style={{ gap: 8 }}>
+            <Space key={ref.refId} size={8}>
               <span>{ref.inputName}</span>
-              <Button size="sm" variant="primary" onClick={() => setTarget({ task: row.task, ref })}>
+              <Button size="small" type="primary" onClick={() => setTarget({ task: row.task, ref })}>
                 确认
               </Button>
-            </div>
+            </Space>
           ))}
-        </div>
+        </Space>
       ),
     },
     {
+      title: "候选",
       key: "candidates",
-      header: "候选",
-      render: (row) => (
-        <div className="muted" style={{ fontSize: 11, whiteSpace: "normal", maxWidth: 340 }}>
+      render: (_, row) => (
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
           {row.refs
             .map((ref) =>
               ref.candidates.length === 0
@@ -427,23 +454,26 @@ function PendingMaterials() {
                     .join("、")}`,
             )
             .join("；")}
-        </div>
+        </Typography.Text>
       ),
     },
   ];
 
   return (
-    <div className="stack-4">
-      <Notice tone="info" title="待确认物料从哪里来">
+    <>
+      <Tag color="processing" style={{ whiteSpace: "normal", padding: "6px 10px" }}>
         名称解析相似度居中的物料引用会标为待确认：审核中的任务必须先确认才能通过；机器舍弃的任务必须先确认才能恢复。
-      </Notice>
-      <Card title="待确认物料" bodyClassName="flush">
-        <DataTable
-          columns={columns}
-          rows={rows}
+      </Tag>
+      <Card title="待确认物料" styles={{ body: { padding: 0 } }}>
+        <Table<PendingRow>
           rowKey={(row) => row.task.id}
-          dense
-          empty={<div className="empty-cell">当前没有待确认的物料引用</div>}
+          size="small"
+          columns={columns}
+          dataSource={rows}
+          pagination={false}
+          locale={{
+            emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前没有待确认的物料引用" />,
+          }}
         />
       </Card>
 
@@ -463,14 +493,14 @@ function PendingMaterials() {
               choice,
             })
             .then(() => {
-              toast.success("物料已确认", target.ref.inputName);
+              message.success(`物料「${target.ref.inputName}」已确认`);
               setTarget(null);
               reload();
             })
-            .catch((err: unknown) => toast.error("确认失败", describeError(err)));
+            .catch((err: unknown) => message.error(describeError(err)));
         }}
       />
-    </div>
+    </>
   );
 }
 
@@ -486,21 +516,16 @@ function MaterialsPageContent() {
   }, []);
 
   return (
-    <div className="stack-4">
+    <PageStack>
       <PageHeader
-        eyebrow="数据 / 物料主数据"
         title="物料与采购"
         description="按规范名管理目录，独立维护采购状态和可用数量。"
-        actions={
+        extra={
           <>
-            <Link href="/materials/purchasing" className="btn btn-lg">
-              采购视图
-            </Link>
+            <Button href="/materials/purchasing">采购视图</Button>
             {isOps ? (
               <Button
-                size="lg"
-                variant={tab === "pending" ? "primary" : "default"}
-                icon="alert"
+                type={tab === "pending" ? "primary" : "default"}
                 onClick={() => setTab(tab === "pending" ? "list" : "pending")}
               >
                 待确认物料
@@ -511,30 +536,18 @@ function MaterialsPageContent() {
       />
 
       {isOps ? (
-        <div className="tabs" role="tablist" aria-label="物料工作区">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "list"}
-            className={`tab${tab === "list" ? " active" : ""}`}
-            onClick={() => setTab("list")}
-          >
-            物料目录
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "pending"}
-            className={`tab${tab === "pending" ? " active" : ""}`}
-            onClick={() => setTab("pending")}
-          >
-            待确认物料
-          </button>
-        </div>
+        <Tabs
+          activeKey={tab}
+          onChange={(key) => setTab(key as "list" | "pending")}
+          items={[
+            { key: "list", label: "物料目录" },
+            { key: "pending", label: "待确认物料" },
+          ]}
+        />
       ) : null}
 
       {tab === "list" || !isOps ? <MaterialDirectory /> : <PendingMaterials />}
-    </div>
+    </PageStack>
   );
 }
 

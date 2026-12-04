@@ -1,14 +1,28 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { categoryFormSchema, zodFieldErrors } from "@/lib/client/forms";
+import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
+import {
+  Alert,
+  Button,
+  Card,
+  Collapse,
+  Form,
+  Input,
+  Space,
+  Switch,
+  Typography,
+} from "antd";
+import { useState } from "react";
 import { describeError } from "@/lib/client/errors";
-import type { Category, CategoryCreateInput, CategoryPatchInput, TaskInput } from "@/lib/client/types";
-import { Button } from "../ui/Button";
-import { Checkbox, Field, Textarea, TextInput } from "../ui/Form";
-import { Notice } from "../ui/Card";
+import { categoryFormSchema } from "@/lib/client/forms";
+import type {
+  Category,
+  CategoryCreateInput,
+  CategoryPatchInput,
+  TaskInput,
+} from "@/lib/client/types";
+import { MaterialMultiSelect, useMaterialsByIds } from "./MaterialPicker";
 import { TaskEditor } from "./TaskEditor";
-import { MaterialMultiPicker, useMaterialsByIds, type MaterialOption } from "./MaterialPicker";
 
 export interface CategoryFormValue {
   name: string;
@@ -16,7 +30,7 @@ export interface CategoryFormValue {
   positiveGuidance: string;
   enabled: boolean;
   examples: TaskInput[];
-  materials: MaterialOption[];
+  materialIds: string[];
 }
 
 export function emptyCategoryForm(): CategoryFormValue {
@@ -26,7 +40,7 @@ export function emptyCategoryForm(): CategoryFormValue {
     positiveGuidance: "",
     enabled: true,
     examples: [],
-    materials: [],
+    materialIds: [],
   };
 }
 
@@ -37,8 +51,72 @@ export function categoryToForm(category: Category): CategoryFormValue {
     positiveGuidance: category.positiveGuidance,
     enabled: category.enabled,
     examples: category.examples,
-    materials: [],
+    materialIds: category.materialIds,
   };
+}
+
+function ExamplesField({
+  value = [],
+  onChange,
+  disabled,
+}: {
+  value?: TaskInput[];
+  onChange?: (next: TaskInput[]) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Space orientation="vertical" size={10} style={{ width: "100%" }}>
+      {value.length === 0 ? (
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          样例会作为提示词里的优秀示例，最多 10 个。
+        </Typography.Text>
+      ) : (
+        <Collapse
+          size="small"
+          items={value.map((example, index) => ({
+            key: String(index),
+            label: `样例 ${index + 1}${example.name ? ` · ${example.name}` : ""}`,
+            extra: (
+              <Button
+                size="small"
+                danger
+                type="text"
+                icon={<DeleteOutlined />}
+                disabled={disabled}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onChange?.(value.filter((_, itemIndex) => itemIndex !== index));
+                }}
+              >
+                删除
+              </Button>
+            ),
+            children: (
+              <TaskEditor
+                value={example}
+                disabled={disabled}
+                onChange={(next) =>
+                  onChange?.(
+                    value.map((item, itemIndex) => (itemIndex === index ? next : item)),
+                  )
+                }
+              />
+            ),
+          }))}
+        />
+      )}
+      <Button
+        size="small"
+        icon={<PlusOutlined />}
+        disabled={disabled || value.length >= 10}
+        onClick={() =>
+          onChange?.([...value, { name: "", materials: [], steps: [{ text: "", materialNames: [] }] }])
+        }
+      >
+        添加样例
+      </Button>
+    </Space>
+  );
 }
 
 export function CategoryForm({
@@ -50,6 +128,7 @@ export function CategoryForm({
   error,
   onSubmit,
   onCancel,
+  formId = "category-form",
 }: {
   mode: "create" | "edit";
   initial: CategoryFormValue;
@@ -59,40 +138,36 @@ export function CategoryForm({
   error?: unknown;
   onSubmit: (payload: CategoryCreateInput | CategoryPatchInput) => void;
   onCancel?: () => void;
+  formId?: string;
 }) {
-  const [value, setValue] = useState<CategoryFormValue>(initial);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [showExamples, setShowExamples] = useState(initial.examples.length > 0);
-  const materialIds = category?.materialIds ?? [];
-  const resolved = useMaterialsByIds(mode === "edit" ? materialIds : []);
-
-  useEffect(() => {
-    if (mode === "edit" && resolved.items.length > 0 && value.materials.length === 0) {
-      setValue((previous) => ({ ...previous, materials: resolved.items }));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolved.items.length]);
-
+  const [form] = Form.useForm<CategoryFormValue>();
+  const [examples, setExamples] = useState<TaskInput[]>(initial.examples);
+  const resolved = useMaterialsByIds(initial.materialIds);
   const disabled = locked || pending;
 
-  const submit = () => {
+  const submit = (values: CategoryFormValue) => {
     const parsed = categoryFormSchema.safeParse({
-      name: value.name,
-      sceneDescription: value.sceneDescription,
-      positiveGuidance: value.positiveGuidance,
-      enabled: value.enabled,
+      name: values.name,
+      sceneDescription: values.sceneDescription,
+      positiveGuidance: values.positiveGuidance,
+      enabled: values.enabled,
     });
     if (!parsed.success) {
-      setErrors(zodFieldErrors(parsed.error));
+      const issue = parsed.error.issues[0];
+      form.setFields([
+        {
+          name: (issue.path[0] as keyof CategoryFormValue) ?? "name",
+          errors: [issue.message],
+        },
+      ]);
       return;
     }
-    setErrors({});
     const base = {
       name: parsed.data.name,
       sceneDescription: parsed.data.sceneDescription,
       positiveGuidance: parsed.data.positiveGuidance,
-      examples: value.examples,
-      materialIds: value.materials.map((item) => item.id),
+      examples,
+      materialIds: values.materialIds ?? [],
     };
     if (mode === "create") {
       onSubmit(base);
@@ -102,180 +177,100 @@ export function CategoryForm({
   };
 
   return (
-    <div className="stack-4">
+    <Form<CategoryFormValue>
+      id={formId}
+      form={form}
+      layout="vertical"
+      initialValues={{ ...initial, examples: initial.examples }}
+      onFinish={submit}
+      disabled={disabled}
+      requiredMark="optional"
+    >
       {locked ? (
-        <Notice tone="warn" title="分类正在运行，配置已冻结">
-          生成中、审核中或规则更新中的分类不能修改配置、启停或手动改规则。等本批完成并生效后自动解锁。
-        </Notice>
-      ) : null}
-
-      <div className="form-grid">
-        <Field
-          label="分类名称"
-          required
-          htmlFor="category-name"
-          error={errors.name}
-          hint="1–120 字，全局唯一"
-          className="span-2"
-        >
-          <TextInput
-            id="category-name"
-            value={value.name}
-            maxLength={120}
-            disabled={disabled}
-            invalid={Boolean(errors.name)}
-            onChange={(event) => setValue({ ...value, name: event.target.value })}
-          />
-        </Field>
-
-        <Field
-          label="场景描述"
-          htmlFor="scene"
-          error={errors.sceneDescription}
-          hint="描述这个分类覆盖的真实场景与典型物料，最多 4000 字"
-          className="span-2"
-        >
-          <Textarea
-            id="scene"
-            value={value.sceneDescription}
-            maxLength={4000}
-            rows={4}
-            disabled={disabled}
-            invalid={Boolean(errors.sceneDescription)}
-            onChange={(event) => setValue({ ...value, sceneDescription: event.target.value })}
-          />
-        </Field>
-
-        <Field
-          label="正向生成指引"
-          htmlFor="guidance"
-          error={errors.positiveGuidance}
-          hint="希望生成什么类型的任务、步骤数量、是否要求双臂协同等，最多 4000 字"
-          className="span-2"
-        >
-          <Textarea
-            id="guidance"
-            value={value.positiveGuidance}
-            maxLength={4000}
-            rows={4}
-            disabled={disabled}
-            invalid={Boolean(errors.positiveGuidance)}
-            onChange={(event) => setValue({ ...value, positiveGuidance: event.target.value })}
-          />
-        </Field>
-      </div>
-
-      <div className="field">
-        <span className="field-label">关联物料</span>
-        <span className="field-hint">
-          生成时按名称键排序注入物料目录，最多 500 个；未关联的物料仍可由检索工具查到。
-        </span>
-        {mode === "edit" && resolved.loading ? (
-          <div className="muted text-xs">正在加载已关联物料…</div>
-        ) : (
-          <MaterialMultiPicker
-            value={value.materials}
-            onChange={(materials) => setValue({ ...value, materials })}
-            disabled={disabled}
-          />
-        )}
-        {resolved.error ? (
-          <span className="field-error">加载关联物料失败</span>
-        ) : null}
-      </div>
-
-      <div className="field">
-        <div className="row-between">
-          <span className="field-label">优秀样例（{value.examples.length} / 10）</span>
-          <Button
-            size="sm"
-            icon={showExamples ? "chevronDown" : "chevronRight"}
-            onClick={() => setShowExamples((current) => !current)}
-          >
-            {showExamples ? "收起" : "展开"}
-          </Button>
-        </div>
-        {showExamples ? (
-          <div className="stack-3" style={{ marginTop: 6 }}>
-            {value.examples.map((example, index) => (
-              <div key={index} className="card">
-                <div className="card-header">
-                  <h3>样例 {index + 1}</h3>
-                  <Button
-                    size="sm"
-                    variant="danger-ghost"
-                    icon="trash"
-                    disabled={disabled}
-                    onClick={() =>
-                      setValue({
-                        ...value,
-                        examples: value.examples.filter((_, itemIndex) => itemIndex !== index),
-                      })
-                    }
-                  >
-                    删除
-                  </Button>
-                </div>
-                <div className="card-body">
-                  <TaskEditor
-                    value={example}
-                    disabled={disabled}
-                    onChange={(next) =>
-                      setValue({
-                        ...value,
-                        examples: value.examples.map((item, itemIndex) =>
-                          itemIndex === index ? next : item,
-                        ),
-                      })
-                    }
-                  />
-                </div>
-              </div>
-            ))}
-            <Button
-              size="sm"
-              icon="plus"
-              disabled={disabled || value.examples.length >= 10}
-              onClick={() =>
-                setValue({
-                  ...value,
-                  examples: [
-                    ...value.examples,
-                    { name: "", materials: [], steps: [{ text: "", materialNames: [] }] },
-                  ],
-                })
-              }
-            >
-              添加样例
-            </Button>
-          </div>
-        ) : (
-          <span className="field-hint">样例会作为提示词里的优秀示例，最多 10 个。</span>
-        )}
-      </div>
-
-      {mode === "edit" ? (
-        <Checkbox
-          label="启用分类"
-          description="停用后不能发起新批次；已有数据与历史批次不受影响。"
-          checked={value.enabled}
-          disabled={disabled}
-          onChange={(event) => setValue({ ...value, enabled: event.target.checked })}
+        <Alert
+          type="warning"
+          showIcon
+          title="分类正在运行，配置已冻结"
+          description="生成中、审核中或规则更新中的分类不能修改配置、启停或手动改规则。等本批完成并生效后自动解锁。"
+          style={{ marginBottom: 16 }}
         />
       ) : null}
 
-      {error ? <Notice tone="danger">{describeError(error)}</Notice> : null}
+      <Form.Item
+        label="分类名称"
+        name="name"
+        rules={[
+          { required: true, message: "请输入分类名称" },
+          { max: 120, message: "分类名称最多 120 个字符" },
+        ]}
+        extra="1–120 字，全局唯一"
+      >
+        <Input maxLength={120} placeholder="例如：商超理货" />
+      </Form.Item>
 
-      <div className="form-actions">
-        {onCancel ? (
+      <Form.Item
+        label="场景描述"
+        name="sceneDescription"
+        rules={[{ max: 4000, message: "场景描述最多 4000 个字符" }]}
+        extra="描述这个分类覆盖的真实场景与典型物料，最多 4000 字"
+      >
+        <Input.TextArea rows={4} maxLength={4000} showCount placeholder="真实作业场景、典型物料与约束" />
+      </Form.Item>
+
+      <Form.Item
+        label="正向生成指引"
+        name="positiveGuidance"
+        rules={[{ max: 4000, message: "正向生成指引最多 4000 个字符" }]}
+        extra="希望生成什么类型的任务、步骤数量、是否要求双臂协同等，最多 4000 字"
+      >
+        <Input.TextArea rows={4} maxLength={4000} showCount placeholder="希望模型生成什么样的任务" />
+      </Form.Item>
+
+      <Form.Item
+        label="关联物料"
+        name="materialIds"
+        extra="生成时按名称键排序注入物料目录，最多 500 个；未关联的物料仍可由检索工具查到。"
+      >
+        <MaterialMultiSelect
+          initialOptions={resolved.items}
+          disabled={disabled}
+        />
+      </Form.Item>
+
+      <Form.Item label={`优秀样例（${examples.length} / 10）`}>
+        <ExamplesField value={examples} onChange={setExamples} disabled={disabled} />
+      </Form.Item>
+
+      {mode === "edit" ? (
+        <Form.Item
+          label="启用分类"
+          name="enabled"
+          valuePropName="checked"
+          extra="停用后不能发起新批次；已有数据与历史批次不受影响。"
+        >
+          <Switch checkedChildren="启用" unCheckedChildren="停用" />
+        </Form.Item>
+      ) : null}
+
+      {error ? (
+        <Alert
+          type="error"
+          showIcon
+          title={describeError(error)}
+          style={{ marginBottom: 16 }}
+        />
+      ) : null}
+
+      {onCancel ? (
+        <Space>
           <Button onClick={onCancel} disabled={pending}>
             取消
           </Button>
-        ) : null}
-        <Button variant="primary" onClick={submit} loading={pending} disabled={locked}>
-          {mode === "create" ? "创建分类" : "保存配置"}
-        </Button>
-      </div>
-    </div>
+          <Button type="primary" htmlType="submit" loading={pending} disabled={locked}>
+            {mode === "create" ? "创建分类" : "保存配置"}
+          </Button>
+        </Space>
+      ) : null}
+    </Form>
   );
 }

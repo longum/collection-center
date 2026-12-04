@@ -1,17 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { App, Alert, Button, Empty, Input, Modal, Radio, Space, Spin, Table, Tag, Typography } from "antd";
+import type { ColumnsType } from "antd/es/table";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
 import { describeError, fieldErrorMap } from "@/lib/client/errors";
 import { useDebouncedValue } from "@/lib/client/hooks";
-import { PURCHASE_STATUS_LABELS } from "@/lib/client/labels";
+import { formatScore } from "@/lib/client/labels";
 import type { MaterialListItem, MaterialRef } from "@/lib/client/types";
-import { PurchaseStatusBadge, ResolutionBadge } from "../ui/Badge";
-import { Button } from "../ui/Button";
-import { Field, SearchInput, TextInput } from "../ui/Form";
-import { Icon } from "../ui/Icon";
-import { Modal } from "../ui/Overlay";
-import { LoadingState } from "../ui/States";
+import { PurchaseStatusTag, ResolutionTag } from "../ui/Status";
 
 export function MaterialRefList({
   refs,
@@ -22,65 +19,82 @@ export function MaterialRefList({
   onConfirm?: (ref: MaterialRef) => void;
   canConfirm?: boolean;
 }) {
-  if (refs.length === 0) {
-    return <div className="empty-cell">任务没有声明物料</div>;
-  }
+  const columns: ColumnsType<MaterialRef> = [
+    {
+      title: "提交名称",
+      dataIndex: "inputName",
+      render: (_, ref) => (
+        <Space orientation="vertical" size={0}>
+          <Typography.Text strong>{ref.inputName}</Typography.Text>
+          {ref.candidates.length > 0 ? (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              候选：{ref.candidates.map((candidate) => candidate.name).join("、")}
+            </Typography.Text>
+          ) : null}
+        </Space>
+      ),
+    },
+    {
+      title: "解析",
+      dataIndex: "resolution",
+      width: 120,
+      render: (resolution: MaterialRef["resolution"]) => <ResolutionTag resolution={resolution} />,
+    },
+    {
+      title: "关联物料",
+      key: "material",
+      render: (_, ref) => (ref.material ? ref.material.name : "尚未关联到物料主数据"),
+    },
+    {
+      title: "采购状态",
+      key: "purchase",
+      width: 110,
+      render: (_, ref) =>
+        ref.material ? <PurchaseStatusTag status={ref.material.purchaseStatus} /> : <Tag>待确认</Tag>,
+    },
+    {
+      title: "可用数量",
+      key: "quantity",
+      align: "right",
+      width: 100,
+      render: (_, ref) => <span className="mono">{ref.material ? ref.material.availableQuantity : "—"}</span>,
+    },
+    ...(canConfirm && onConfirm
+      ? [
+          {
+            title: "操作",
+            key: "action",
+            width: 110,
+            render: (_: unknown, ref: MaterialRef) =>
+              ref.resolution === "pending" ? (
+                <Button size="small" type="primary" onClick={() => onConfirm(ref)}>
+                  确认物料
+                </Button>
+              ) : null,
+          },
+        ]
+      : []),
+  ];
+
   return (
-    <div className="stack-2">
-      {refs.map((ref) => {
-        const pending = ref.resolution === "pending";
-        return (
-          <div key={ref.refId} className={`material-row${pending ? " pending" : ""}`}>
-            <div className="material-main">
-              <div className="row" style={{ gap: 6 }}>
-                <span className="material-name">{ref.inputName}</span>
-                <ResolutionBadge resolution={ref.resolution} />
-              </div>
-              <div className="material-meta">
-                {ref.material ? (
-                  <>
-                    <span>
-                      物料：<strong>{ref.material.name}</strong>
-                    </span>
-                    <PurchaseStatusBadge status={ref.material.purchaseStatus} />
-                    <span className="tabular">可用数量 {ref.material.availableQuantity}</span>
-                  </>
-                ) : (
-                  <span>尚未关联到物料主数据</span>
-                )}
-              </div>
-              {ref.candidates.length > 0 ? (
-                <div className="candidate-list">
-                  {ref.candidates.map((candidate) => (
-                    <div key={candidate.materialId} className="candidate">
-                      <span className="truncate">
-                        {candidate.name}
-                        {candidate.matchedName !== candidate.name ? (
-                          <span className="muted">（命中「{candidate.matchedName}」）</span>
-                        ) : null}
-                      </span>
-                      <span className="row" style={{ gap: 6 }}>
-                        <span className="muted text-xs">
-                          {PURCHASE_STATUS_LABELS[candidate.purchaseStatus]} · 库存{" "}
-                          {candidate.availableQuantity}
-                        </span>
-                        <span className="mono muted-2">{candidate.score.toFixed(3)}</span>
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-            {pending && canConfirm && onConfirm ? (
-              <Button size="sm" variant="primary" onClick={() => onConfirm(ref)}>
-                确认物料
-              </Button>
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
+    <Table<MaterialRef>
+      rowKey="refId"
+      size="small"
+      columns={columns}
+      dataSource={refs}
+      pagination={false}
+      locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="任务没有声明物料" /> }}
+    />
   );
+}
+
+interface CandidateOption {
+  id: string;
+  name: string;
+  aliases: string[];
+  purchaseStatus: MaterialListItem["purchaseStatus"];
+  availableQuantity: number;
+  score: number | null;
 }
 
 export function MaterialConfirmDialog({
@@ -108,6 +122,7 @@ export function MaterialConfirmDialog({
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<unknown>(null);
   const debounced = useDebouncedValue(query, 250);
+  const fieldErrors = fieldErrorMap(error);
 
   useEffect(() => {
     if (!open || !refItem) return;
@@ -115,6 +130,7 @@ export function MaterialConfirmDialog({
     setQuery("");
     setNewName(refItem.inputName);
     setSelectedId(refItem.candidates[0]?.materialId ?? null);
+    setSearchError(null);
   }, [open, refItem, initialMode]);
 
   useEffect(() => {
@@ -139,44 +155,48 @@ export function MaterialConfirmDialog({
     };
   }, [open, debounced]);
 
-  if (!refItem) return null;
-
-  const fieldErrors = fieldErrorMap(error);
-  // 未输入搜索词时先展示解析时的候选，避免出现空列表
-  const candidateOptions = refItem.candidates.map((candidate) => ({
-    id: candidate.materialId,
-    name: candidate.name,
-    aliases: [] as string[],
-    purchaseStatus: candidate.purchaseStatus,
-    availableQuantity: candidate.availableQuantity,
-    score: candidate.score,
-  }));
-  const options = debounced.trim()
-    ? results.map((material) => ({
+  const options = useMemo<CandidateOption[]>(() => {
+    if (!refItem) return [];
+    if (debounced.trim()) {
+      return results.map((material) => ({
         id: material.id,
         name: material.name,
         aliases: material.aliases,
         purchaseStatus: material.purchaseStatus,
         availableQuantity: material.availableQuantity,
-        score: null as number | null,
-      }))
-    : candidateOptions;
+        score: null,
+      }));
+    }
+    return refItem.candidates.map((candidate) => ({
+      id: candidate.materialId,
+      name: candidate.name,
+      aliases: [],
+      purchaseStatus: candidate.purchaseStatus,
+      availableQuantity: candidate.availableQuantity,
+      score: candidate.score,
+    }));
+  }, [refItem, debounced, results]);
+
+  if (!refItem) return null;
+
+  const canSubmit = mode === "existing" ? Boolean(selectedId) : newName.trim().length > 0;
 
   return (
     <Modal
       open={open}
-      onClose={pending ? () => undefined : onClose}
+      onCancel={pending ? undefined : onClose}
       title={`确认物料「${refItem.inputName}」`}
-      sub="名称解析相似度不足，需要人工判断是已有物料还是新物料。"
+      width={620}
+      centered
       footer={
-        <>
+        <Space>
           <Button onClick={onClose} disabled={pending}>
             取消
           </Button>
           <Button
-            variant="primary"
+            type="primary"
             loading={pending}
-            disabled={mode === "existing" ? !selectedId : newName.trim().length === 0}
+            disabled={!canSubmit}
             onClick={() => {
               if (mode === "existing" && selectedId) {
                 onSubmit({ choice: "existing", materialId: selectedId });
@@ -187,114 +207,124 @@ export function MaterialConfirmDialog({
           >
             确认
           </Button>
-        </>
+        </Space>
       }
     >
-      <div className="stack-4">
-        <div className="row" role="radiogroup" aria-label="确认方式">
-          <label className="checkbox">
-            <input
-              type="radio"
-              name="confirm-mode"
-              checked={mode === "existing"}
-              onChange={() => setMode("existing")}
-            />
-            <span>关联到已有物料</span>
-          </label>
-          <label className="checkbox">
-            <input
-              type="radio"
-              name="confirm-mode"
-              checked={mode === "new"}
-              onChange={() => setMode("new")}
-            />
-            <span>确认为新物料</span>
-          </label>
-        </div>
+      <Space orientation="vertical" size={16} style={{ width: "100%" }}>
+        <Alert
+          type="info"
+          showIcon
+          title="名称解析相似度不足，需要人工判断是已有物料还是新物料。"
+        />
+        <Radio.Group
+          value={mode}
+          onChange={(event) => setMode(event.target.value as "existing" | "new")}
+          options={[
+            { value: "existing", label: "关联到已有物料" },
+            { value: "new", label: "确认为新物料" },
+          ]}
+          optionType="button"
+        />
 
         {mode === "existing" ? (
-          <div className="stack-2">
-            <Field
-              label="搜索物料"
-              hint="默认展示解析时的候选；输入名称或别名可搜索其他活跃物料"
-            >
-              <SearchInput value={query} onChange={setQuery} placeholder="输入名称或别名" />
-            </Field>
-            {searching ? (
-              <LoadingState label="搜索中…" />
-            ) : searchError ? (
-              <div className="field-error">{describeError(searchError)}</div>
-            ) : options.length === 0 ? (
-              <div className="empty-cell">
-                {debounced.trim()
-                  ? "没有匹配的物料，可改为确认新物料"
-                  : "解析时没有候选，请搜索或改为确认新物料"}
-              </div>
-            ) : (
-              <div className="candidate-list" role="listbox" aria-label="候选物料">
-                {options.map((material) => (
-                  <label
-                    key={material.id}
-                    className={`candidate${selectedId === material.id ? " matched" : ""}`}
-                    style={{ cursor: "pointer" }}
-                  >
-                    <span className="row" style={{ gap: 6, minWidth: 0 }}>
-                      <input
-                        type="radio"
-                        name="material-choice"
-                        checked={selectedId === material.id}
-                        onChange={() => setSelectedId(material.id)}
-                      />
-                      <span className="truncate">
-                        <span className="strong">{material.name}</span>
-                        {material.aliases.length > 0 ? (
-                          <span className="muted">（{material.aliases.join("、")}）</span>
-                        ) : null}
-                      </span>
-                    </span>
-                    <span className="row" style={{ gap: 6 }}>
-                      <PurchaseStatusBadge status={material.purchaseStatus} />
-                      <span className="muted text-xs tabular">库存 {material.availableQuantity}</span>
-                      {material.score !== null ? (
-                        <span className="mono muted-2">{material.score.toFixed(3)}</span>
-                      ) : null}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            )}
+          <div>
+            <Input
+              allowClear
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="输入名称或别名搜索其他活跃物料"
+            />
+            <div style={{ marginTop: 10 }}>
+              {searching ? (
+                <Spin />
+              ) : searchError ? (
+                <Alert type="error" showIcon title={describeError(searchError)} />
+              ) : options.length === 0 ? (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description={
+                    debounced.trim() ? "没有匹配的物料，可改为确认新物料" : "解析时没有候选，请搜索或改为确认新物料"
+                  }
+                />
+              ) : (
+                <Radio.Group
+                  value={selectedId}
+                  onChange={(event) => setSelectedId(event.target.value as string)}
+                  style={{ width: "100%" }}
+                >
+                  <Space orientation="vertical" size={6} style={{ width: "100%" }}>
+                    {options.map((material) => (
+                      <Radio
+                        key={material.id}
+                        value={material.id}
+                        style={{
+                          width: "100%",
+                          border:
+                            selectedId === material.id
+                              ? "1px solid #1677ff"
+                              : "1px solid rgba(128,128,128,0.2)",
+                          borderRadius: 8,
+                          padding: "8px 10px",
+                          marginInlineEnd: 0,
+                        }}
+                      >
+                        <Space wrap size={8}>
+                          <Typography.Text strong>{material.name}</Typography.Text>
+                          {material.aliases.length > 0 ? (
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                              {material.aliases.join("、")}
+                            </Typography.Text>
+                          ) : null}
+                          <PurchaseStatusTag status={material.purchaseStatus} />
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            库存 {material.availableQuantity}
+                          </Typography.Text>
+                          {material.score !== null ? (
+                            <span className="mono" style={{ fontSize: 12 }}>
+                              {formatScore(material.score)}
+                            </span>
+                          ) : null}
+                        </Space>
+                      </Radio>
+                    ))}
+                  </Space>
+                </Radio.Group>
+              )}
+            </div>
             {fieldErrors.materialId ? (
-              <div className="field-error">{fieldErrors.materialId}</div>
+              <Typography.Text type="danger" style={{ fontSize: 12 }}>
+                {fieldErrors.materialId}
+              </Typography.Text>
             ) : null}
           </div>
         ) : (
-          <div className="stack-2">
-            <Field
-              label="新物料名称"
-              required
-              hint="新物料默认未采购、可用数量为 0；名称与已有物料或别名冲突时会被拒绝。"
-              error={fieldErrors.name}
-            >
-              <TextInput
-                value={newName}
-                onChange={(event) => setNewName(event.target.value)}
-                maxLength={120}
-                invalid={Boolean(fieldErrors.name)}
-              />
-            </Field>
-            <div className="notice warn">
-              <span className="notice-icon">
-                <Icon name="alert" size={14} />
-              </span>
-              <div className="notice-body">
-                确认后会立即创建物料主数据，并进入采购视图（只统计已通过任务的使用数）。
-              </div>
-            </div>
+          <div>
+            <Typography.Text strong>
+              新物料名称 <Typography.Text type="danger">*</Typography.Text>
+            </Typography.Text>
+            <Input
+              value={newName}
+              onChange={(event) => setNewName(event.target.value)}
+              maxLength={120}
+              status={fieldErrors.name ? "error" : undefined}
+              style={{ marginTop: 6 }}
+            />
+            {fieldErrors.name ? (
+              <Typography.Text type="danger" style={{ fontSize: 12 }}>
+                {fieldErrors.name}
+              </Typography.Text>
+            ) : null}
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginTop: 8 }}
+              title="确认后会立即创建物料主数据，并进入采购视图（只统计已通过任务的使用数）。"
+            />
           </div>
         )}
 
-        {error ? <div className="field-error">{describeError(error)}</div> : null}
-      </div>
+        {error ? <Alert type="error" showIcon title={describeError(error)} /> : null}
+      </Space>
     </Modal>
   );
 }

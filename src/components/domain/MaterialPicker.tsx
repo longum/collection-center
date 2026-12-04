@@ -1,15 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Select, Spin, Tag, Typography } from "antd";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
-import { describeError } from "@/lib/client/errors";
 import { useDebouncedValue } from "@/lib/client/hooks";
 import type { MaterialListItem } from "@/lib/client/types";
-import { PurchaseStatusBadge } from "../ui/Badge";
-import { Button } from "../ui/Button";
-import { SearchInput } from "../ui/Form";
-import { Icon } from "../ui/Icon";
-import { LoadingState } from "../ui/States";
+import { PurchaseStatusTag } from "../ui/Status";
 
 export interface MaterialOption {
   id: string;
@@ -85,15 +81,17 @@ export function useMaterialsByIds(ids: string[]): {
   return { items, loading, error };
 }
 
-/** 多选物料：搜索 + 已选 chips。 */
-export function MaterialMultiPicker({
-  value,
+/** 多选物料：远程搜索 + 已选标签。 */
+export function MaterialMultiSelect({
+  value = [],
   onChange,
+  initialOptions = [],
   disabled = false,
   max = 500,
 }: {
-  value: MaterialOption[];
-  onChange: (next: MaterialOption[]) => void;
+  value?: string[];
+  onChange?: (next: string[]) => void;
+  initialOptions?: MaterialOption[];
   disabled?: boolean;
   max?: number;
 }) {
@@ -107,7 +105,7 @@ export function MaterialMultiPicker({
     let cancelled = false;
     setSearching(true);
     api.materials
-      .list({ q: debounced || undefined, limit: 20 })
+      .list({ q: debounced || undefined, limit: 30 })
       .then((page) => {
         if (cancelled) return;
         setResults(page.items.map(toOption));
@@ -124,80 +122,64 @@ export function MaterialMultiPicker({
     };
   }, [debounced]);
 
-  const selectedIds = new Set(value.map((item) => item.id));
-  const candidates = results.filter((item) => !selectedIds.has(item.id));
+  const optionMap = useMemo(() => {
+    const map = new Map<string, MaterialOption>();
+    for (const option of [...initialOptions, ...results]) map.set(option.id, option);
+    return map;
+  }, [initialOptions, results]);
 
   return (
-    <div className="stack-2">
-      <SearchInput
-        value={query}
-        onChange={setQuery}
-        placeholder="搜索物料名称或别名"
+    <div>
+      <Select
+        mode="multiple"
+        value={value}
         disabled={disabled}
-      />
-      {value.length > 0 ? (
-        <div className="row-wrap">
-          {value.map((item) => (
-            <span key={item.id} className="tag">
-              {item.name}
-              {!disabled ? (
-                <button
-                  type="button"
-                  aria-label={`移除 ${item.name}`}
-                  onClick={() => onChange(value.filter((entry) => entry.id !== item.id))}
-                  style={{
-                    background: "none",
-                    border: 0,
-                    cursor: "pointer",
-                    color: "inherit",
-                    padding: 0,
-                    display: "flex",
-                  }}
-                >
-                  <Icon name="x" size={11} />
-                </button>
-              ) : null}
-            </span>
-          ))}
-          <span className="muted text-xs">
-            已选 {value.length} / {max}
-          </span>
-        </div>
-      ) : (
-        <span className="field-hint">还没有关联物料。生成时会按关联目录注入提示词。</span>
-      )}
-
-      {searching ? (
-        <LoadingState label="搜索中…" />
-      ) : error ? (
-        <div className="field-error">{describeError(error)}</div>
-      ) : candidates.length === 0 ? (
-        <div className="empty-cell">没有可添加的物料</div>
-      ) : (
-        <div className="candidate-list">
-          {candidates.map((item) => (
-            <div key={item.id} className="candidate">
-              <span className="truncate">
-                <span className="strong">{item.name}</span>
-                {item.aliases.length > 0 ? (
-                  <span className="muted">（{item.aliases.join("、")}）</span>
-                ) : null}
-              </span>
-              <span className="row" style={{ gap: 6 }}>
-                <PurchaseStatusBadge status={item.purchaseStatus} />
-                <Button
-                  size="sm"
-                  icon="plus"
-                  disabled={disabled || value.length >= max}
-                  onClick={() => onChange([...value, item])}
-                >
-                  添加
-                </Button>
-              </span>
+        showSearch
+        filterOption={false}
+        onSearch={setQuery}
+        onChange={(ids: string[]) => onChange?.(ids.slice(0, max))}
+        placeholder="搜索并选择物料名称或别名"
+        style={{ width: "100%" }}
+        maxTagCount="responsive"
+        notFoundContent={searching ? <Spin size="small" /> : "没有匹配的物料"}
+        options={[...optionMap.values()].map((option) => ({
+          value: option.id,
+          label: option.name,
+          option,
+        }))}
+        optionRender={(option) => {
+          const material = option.data.option as MaterialOption;
+          return (
+            <div>
+              <div>{material.name}</div>
+              <div style={{ fontSize: 12, opacity: 0.65 }}>
+                {material.aliases.length > 0 ? material.aliases.join("、") : "无别名"} · 可用{" "}
+                {material.availableQuantity}
+              </div>
             </div>
-          ))}
-        </div>
-      )}
+          );
+        }}
+        tagRender={({ label, closable, onClose }) => (
+          <Tag closable={closable && !disabled} onClose={onClose} style={{ marginInlineEnd: 4 }}>
+            {label}
+          </Tag>
+        )}
+      />
+      <div style={{ marginTop: 6, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          已选 {value.length} / {max}
+        </Typography.Text>
+        {value.map((id) => {
+          const material = optionMap.get(id);
+          return material ? <PurchaseStatusTag key={id} status={material.purchaseStatus} /> : null;
+        })}
+        {searching ? <Spin size="small" /> : null}
+        {error ? (
+          <Typography.Text type="danger" style={{ fontSize: 12 }}>
+            物料搜索失败
+          </Typography.Text>
+        ) : null}
+      </div>
     </div>
   );
 }

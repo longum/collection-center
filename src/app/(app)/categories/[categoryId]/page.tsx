@@ -1,18 +1,30 @@
 "use client";
 
+import { PlusOutlined, ReloadOutlined } from "@ant-design/icons";
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Descriptions,
+  Drawer,
+  Empty,
+  Flex,
+  Space,
+  Table,
+  Tabs,
+  Typography,
+} from "antd";
+import type { ColumnsType } from "antd/es/table";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { CategoryForm, categoryToForm } from "@/components/domain/CategoryForm";
 import { CategoryRulesPanel } from "@/components/domain/CategoryRulesPanel";
 import { RequireRole } from "@/components/layout/RequireRole";
-import { BatchStatusBadge, EnabledBadge, RunStateBadge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { Card, Notice, PageHeader } from "@/components/ui/Card";
-import { DataTable, type Column } from "@/components/ui/DataTable";
-import { Tabs } from "@/components/ui/Tabs";
-import { ErrorState, LoadingState } from "@/components/ui/States";
-import { useToast } from "@/components/ui/Toast";
+import { LoadError, PageLoading } from "@/components/ui/AsyncState";
+import { PageHeader, PageStack } from "@/components/ui/Page";
+import { BatchStatusTag, EnabledTag, RunStateTag } from "@/components/ui/Status";
 import { api } from "@/lib/client/api";
 import { describeError } from "@/lib/client/errors";
 import { useAsync, useDocumentTitle, useMutation } from "@/lib/client/hooks";
@@ -20,8 +32,9 @@ import { RUN_STATE_LABELS, formatDateTime, formatShortDateTime, shortId } from "
 import type { Batch, CategoryPatchInput } from "@/lib/client/types";
 
 function CategoryDetail({ categoryId }: { categoryId: string }) {
-  const toast = useToast();
+  const { message } = App.useApp();
   const [tab, setTab] = useState<"rules" | "config" | "batches">("rules");
+  const [editOpen, setEditOpen] = useState(false);
 
   const load = useCallback(
     async (signal: AbortSignal) => {
@@ -40,8 +53,8 @@ function CategoryDetail({ categoryId }: { categoryId: string }) {
     api.categories.patch(categoryId, payload),
   );
 
-  if (loading && !data) return <LoadingState label="正在加载分类…" />;
-  if (error) return <ErrorState error={error} onRetry={reload} />;
+  if (loading && !data) return <PageLoading label="正在加载分类…" />;
+  if (error) return <LoadError error={error} onRetry={reload} />;
   if (!data) return null;
 
   const { category } = data;
@@ -55,213 +68,251 @@ function CategoryDetail({ categoryId }: { categoryId: string }) {
           ? `批次 ${shortId(category.activeBatchId)} 已提交，规则 Agent 正在更新否定规则。新版生效后自动解锁。`
           : null;
 
-  const batchColumns: Column<Batch>[] = [
+  const batchColumns: ColumnsType<Batch> = [
     {
-      key: "id",
-      header: "批次",
-      render: (batch) => (
-        <Link href={`/batches/${batch.id}`} className="cell-primary mono">
-          {shortId(batch.id)}
+      title: "批次",
+      dataIndex: "id",
+      width: 120,
+      render: (id: string) => (
+        <Link href={`/batches/${id}`} className="mono">
+          {shortId(id)}
         </Link>
       ),
     },
     {
-      key: "status",
-      header: "运行状态",
-      render: (batch) => <BatchStatusBadge status={batch.status} />,
+      title: "运行状态",
+      dataIndex: "status",
+      width: 130,
+      render: (status: Batch["status"]) => <BatchStatusTag status={status} />,
     },
     {
+      title: "生成 / 过滤通过 / 待审",
       key: "progress",
-      header: "生成 / 过滤通过 / 待审",
-      render: (batch) => (
+      render: (_, batch) => (
         <span className="mono">
-          {batch.progress.generatedCount} / {batch.progress.filterPassedCount} / {batch.progress.pendingReviewCount}
+          {batch.progress.generatedCount} / {batch.progress.filterPassedCount} /{" "}
+          {batch.progress.pendingReviewCount}
         </span>
       ),
     },
     {
-      key: "requested",
-      header: "目标槽位",
+      title: "目标槽位",
+      dataIndex: "requestedCount",
       align: "right",
-      render: (batch) => <span className="mono">{batch.requestedCount}</span>,
+      width: 100,
+      render: (value: number) => <span className="mono">{value}</span>,
     },
     {
-      key: "createdAt",
-      header: "发起时间",
-      render: (batch) => <span className="mono muted" style={{ fontSize: 11 }}>{formatDateTime(batch.createdAt)}</span>,
+      title: "发起时间",
+      dataIndex: "createdAt",
+      width: 170,
+      render: (value: string) => <span className="mono">{formatDateTime(value)}</span>,
     },
   ];
 
+  const submitPatch = async (payload: CategoryPatchInput) => {
+    try {
+      const updated = await patch.run(payload);
+      message.success(`配置已保存，修订号 ${updated.revision}`);
+      setEditOpen(false);
+      reload();
+    } catch (err) {
+      message.error(describeError(err));
+    }
+  };
+
   return (
-    <div className="stack-4">
+    <PageStack>
       <PageHeader
-        eyebrow="配置 / 分类治理"
         title={category.name}
         description={category.sceneDescription || "维护生成配置、追踪否定规则版本，查看分类的运行锁。"}
-        breadcrumb={[{ label: "分类与规则", href: "/categories" }, { label: category.name }]}
-        actions={
+        backHref="/categories"
+        backLabel="返回分类列表"
+        breadcrumb={[{ title: "分类与规则", href: "/categories" }, { title: category.name }]}
+        extra={
           <>
-            <Button icon="refresh" onClick={reload} loading={loading}>
+            <Button icon={<ReloadOutlined />} onClick={reload} loading={loading}>
               刷新
             </Button>
             {locked ? (
-              <Link href={`/batches/${category.activeBatchId}`} className="btn btn-lg">
-                查看当前批次
-              </Link>
+              <Button href={`/batches/${category.activeBatchId}`}>查看当前批次</Button>
             ) : (
-              <Link href={`/batches?categoryId=${category.id}`} className="btn btn-lg btn-primary">
-                <span aria-hidden="true">＋</span> 发起批次
-              </Link>
+              <Button type="primary" icon={<PlusOutlined />} href={`/batches?categoryId=${category.id}`}>
+                发起批次
+              </Button>
             )}
           </>
         }
       />
 
-      <Card bodyClassName="tight">
-        <div className="row-between" style={{ padding: "2px 2px" }}>
-          <div>
-            <div className="row-wrap" style={{ gap: 8 }}>
-              <RunStateBadge state={category.runState} />
-              <EnabledBadge enabled={category.enabled} />
-              <span className="muted" style={{ fontSize: 11 }}>
-                配置修订 <span className="mono">r{category.revision}</span> · 生效规则{" "}
-                <span className="mono">v{String(category.activeRuleVersion).padStart(2, "0")}</span>
-              </span>
-            </div>
-          </div>
-          <span className="muted" style={{ fontSize: 11 }}>
+      <Card size="small">
+        <Flex justify="space-between" align="center" wrap gap={8}>
+          <Space wrap>
+            <RunStateTag state={category.runState} />
+            <EnabledTag enabled={category.enabled} />
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              配置修订 <span className="mono">r{category.revision}</span> · 生效规则{" "}
+              <span className="mono">v{String(category.activeRuleVersion).padStart(2, "0")}</span>
+            </Typography.Text>
+          </Space>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             更新 {formatShortDateTime(category.updatedAt)}
-          </span>
-        </div>
+          </Typography.Text>
+        </Flex>
       </Card>
 
       {locked && lockReason ? (
-        <div
-          style={{
-            padding: "10px 12px",
-            border: "1px solid var(--warn-line)",
-            borderRadius: 4,
-            background: "var(--warn-soft)",
-            color: "var(--warn)",
-            fontSize: 12,
-            lineHeight: 1.55,
-          }}
-        >
-          {lockReason}
-        </div>
+        <Alert type="warning" showIcon title="分类运行中，配置已冻结" description={lockReason} />
       ) : (
-        <div
-          style={{
-            padding: "10px 12px",
-            border: "1px solid var(--accent-line)",
-            borderRadius: 4,
-            background: "var(--accent-soft)",
-            color: "var(--accent)",
-            fontSize: 12,
-            lineHeight: 1.55,
-          }}
-        >
-          当前没有活动批次。发布或回滚会产生新版本，立即供下一批使用。
-        </div>
+        <Alert
+          type="info"
+          showIcon
+          title="当前没有活动批次"
+          description="发布或回滚会产生新版本，立即供下一批使用。"
+        />
       )}
 
-      <Card bodyClassName="tight">
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1.3fr 155px", gap: 16 }}>
-          <div className="stack-2">
-            <span className="muted" style={{ fontSize: 11 }}>场景描述</span>
-            <span style={{ fontSize: 12 }}>{category.sceneDescription || "未填写"}</span>
-          </div>
-          <div className="stack-2">
-            <span className="muted" style={{ fontSize: 11 }}>正向生成指引</span>
-            <span style={{ fontSize: 12 }}>{category.positiveGuidance || "未填写"}</span>
-          </div>
-          <div className="stack-2">
-            <span className="muted" style={{ fontSize: 11 }}>关联配置</span>
-            <span className="mono" style={{ fontSize: 12 }}>
-              {category.materialIds.length} 物料 · {category.examples.length} 样例
-            </span>
-          </div>
-        </div>
+      <Card size="small">
+        <Descriptions column={{ xs: 1, md: 3 }} size="small">
+          <Descriptions.Item label="场景描述">
+            {category.sceneDescription || "未填写"}
+          </Descriptions.Item>
+          <Descriptions.Item label="正向生成指引">
+            {category.positiveGuidance || "未填写"}
+          </Descriptions.Item>
+          <Descriptions.Item label="关联配置">
+            {category.materialIds.length} 物料 · {category.examples.length} 样例
+          </Descriptions.Item>
+        </Descriptions>
       </Card>
 
       <Tabs
-        ariaLabel="分类详情"
-        value={tab}
+        activeKey={tab}
         onChange={(key) => setTab(key as typeof tab)}
         items={[
-          { key: "rules", label: "规则与差异", icon: "rule", count: category.activeRuleVersion },
-          { key: "config", label: "生成配置", icon: "category" },
-          { key: "batches", label: "批次", icon: "batch", count: data.batches.items.length },
+          {
+            key: "rules",
+            label: `规则与差异（${category.activeRuleVersion} 版）`,
+            children: (
+              <CategoryRulesPanel
+                categoryId={category.id}
+                categoryName={category.name}
+                activeRuleVersionId={category.activeRuleVersionId}
+                locked={locked}
+                onChanged={reload}
+              />
+            ),
+          },
+          {
+            key: "config",
+            label: "生成配置",
+            children: (
+              <Space orientation="vertical" size={16} style={{ width: "100%" }}>
+                <Card
+                  title="生成配置"
+                  extra={
+                    <Button type="primary" onClick={() => setEditOpen(true)} disabled={locked}>
+                      编辑配置
+                    </Button>
+                  }
+                >
+                  <Descriptions column={2} size="small">
+                    <Descriptions.Item label="分类名称">{category.name}</Descriptions.Item>
+                    <Descriptions.Item label="启停">
+                      <EnabledTag enabled={category.enabled} />
+                    </Descriptions.Item>
+                    <Descriptions.Item label="场景描述" span={2}>
+                      {category.sceneDescription || "未填写"}
+                    </Descriptions.Item>
+                    <Descriptions.Item label="正向生成指引" span={2}>
+                      {category.positiveGuidance || "未填写"}
+                    </Descriptions.Item>
+                    <Descriptions.Item label="样例数量">{category.examples.length}</Descriptions.Item>
+                    <Descriptions.Item label="关联物料">{category.materialIds.length}</Descriptions.Item>
+                  </Descriptions>
+                  <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
+                    运行期间配置、启停和手动规则变更都会锁定。
+                  </Typography.Paragraph>
+                </Card>
+                <Card title="运行信息">
+                  <Descriptions column={2} size="small">
+                    <Descriptions.Item label="分类 ID">
+                      <span className="mono">{category.id}</span>
+                    </Descriptions.Item>
+                    <Descriptions.Item label="创建时间">
+                      {formatDateTime(category.createdAt)}
+                    </Descriptions.Item>
+                    <Descriptions.Item label="更新时间">
+                      {formatDateTime(category.updatedAt)}
+                    </Descriptions.Item>
+                    <Descriptions.Item label="当前运行状态">
+                      {RUN_STATE_LABELS[category.runState]}
+                    </Descriptions.Item>
+                  </Descriptions>
+                </Card>
+              </Space>
+            ),
+          },
+          {
+            key: "batches",
+            label: `批次（${data.batches.items.length}）`,
+            children: (
+              <Card title="批次历史" extra="同一分类串行运行" styles={{ body: { padding: 0 } }}>
+                <Table<Batch>
+                  rowKey="id"
+                  size="middle"
+                  columns={batchColumns}
+                  dataSource={data.batches.items}
+                  pagination={false}
+                  locale={{
+                    emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这个分类还没有批次" />,
+                  }}
+                />
+              </Card>
+            ),
+          },
         ]}
       />
 
-      {tab === "rules" ? (
-        <CategoryRulesPanel
-          categoryId={category.id}
-          categoryName={category.name}
-          activeRuleVersionId={category.activeRuleVersionId}
-          locked={locked}
-          onChanged={reload}
-        />
-      ) : null}
-
-      {tab === "config" ? (
-        <div className="stack-4">
-          <Card
-            title="生成配置"
-            sub="场景描述、正向指引、样例与关联物料。运行期间配置、启停和手动规则变更都会锁定。"
-          >
-            <CategoryForm
-              mode="edit"
-              category={category}
-              initial={categoryToForm(category)}
-              locked={locked}
-              pending={patch.pending}
-              error={patch.error}
-              onSubmit={(payload) => {
-                void patch
-                  .run(payload as CategoryPatchInput)
-                  .then((updated) => {
-                    toast.success("配置已保存", `修订号 ${updated.revision}`);
-                    reload();
-                  })
-                  .catch((err: unknown) => {
-                    toast.error("保存失败", describeError(err));
-                  });
-              }}
-            />
-          </Card>
-          <Card title="运行信息">
-            <div className="kv">
-              <dt>分类 ID</dt>
-              <dd className="mono">{category.id}</dd>
-              <dt>创建时间</dt>
-              <dd>{formatDateTime(category.createdAt)}</dd>
-              <dt>更新时间</dt>
-              <dd>{formatDateTime(category.updatedAt)}</dd>
-              <dt>当前运行状态</dt>
-              <dd>{RUN_STATE_LABELS[category.runState]}</dd>
-            </div>
-          </Card>
-        </div>
-      ) : null}
-
-      {tab === "batches" ? (
-        <Card title="批次历史" sub="同一分类串行运行" bodyClassName="flush">
-          <DataTable
-            columns={batchColumns}
-            rows={data.batches.items}
-            rowKey={(batch) => batch.id}
-            dense
-            empty={<div className="empty-cell">这个分类还没有批次</div>}
-          />
-        </Card>
-      ) : null}
-
       {!category.enabled ? (
-        <Notice tone="neutral">该分类已停用，无法发起新批次；历史数据与规则版本仍可查看。</Notice>
+        <Alert type="warning" showIcon title="该分类已停用，无法发起新批次；历史数据与规则版本仍可查看。" />
       ) : null}
-    </div>
+
+      <Drawer
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title={`编辑分类配置 · ${category.name}`}
+        size={680}
+        destroyOnHidden
+        footer={
+          <Flex justify="flex-end" gap={8}>
+            <Button onClick={() => setEditOpen(false)} disabled={patch.pending}>
+              取消
+            </Button>
+            <Button
+              type="primary"
+              htmlType="submit"
+              form="category-edit"
+              loading={patch.pending}
+              disabled={locked}
+            >
+              保存配置
+            </Button>
+          </Flex>
+        }
+      >
+        <CategoryForm
+          mode="edit"
+          formId="category-edit"
+          category={category}
+          initial={categoryToForm(category)}
+          locked={locked}
+          pending={patch.pending}
+          error={patch.error}
+          onSubmit={(payload) => void submitPatch(payload as CategoryPatchInput)}
+        />
+      </Drawer>
+    </PageStack>
   );
 }
 
