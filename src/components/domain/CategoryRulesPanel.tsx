@@ -9,7 +9,6 @@ import {
   Drawer,
   Empty,
   Flex,
-  List,
   Popconfirm,
   Segmented,
   Space,
@@ -261,15 +260,13 @@ export function CategoryRulesPanel({
           {items.length === 0 ? (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有规则版本" />
           ) : (
-            <List
-              size="small"
-              dataSource={items}
-              rowKey={(version) => version.id}
-              renderItem={(version) => {
+            <div>
+              {items.map((version) => {
                 const active = version.id === activeRuleVersionId;
                 const selected = version.id === olderId;
                 return (
-                  <List.Item
+                  <div
+                    key={version.id}
                     onClick={() => {
                       if (version.id === activeVersion?.id) {
                         void openVersion(version);
@@ -291,56 +288,54 @@ export function CategoryRulesPanel({
                           : undefined,
                     }}
                   >
-                    <div style={{ width: "100%" }}>
-                      <Flex justify="space-between" align="center">
-                        <Space size={6}>
-                          <span className="mono" style={{ fontSize: 16 }}>
-                            {versionLabel(version.version)}
-                          </span>
-                          <RuleSourceTag source={version.source} />
-                          {active ? <Tag color="success">当前</Tag> : null}
-                        </Space>
-                        <Space size={0}>
-                          <Button
-                            size="small"
-                            type="link"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void openVersion(version);
-                            }}
+                    <Flex justify="space-between" align="center">
+                      <Space size={6}>
+                        <span className="mono" style={{ fontSize: 16 }}>
+                          {versionLabel(version.version)}
+                        </span>
+                        <RuleSourceTag source={version.source} />
+                        {active ? <Tag color="success">当前</Tag> : null}
+                      </Space>
+                      <Space size={0}>
+                        <Button
+                          size="small"
+                          type="link"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void openVersion(version);
+                          }}
+                        >
+                          快照
+                        </Button>
+                        {!active ? (
+                          <Popconfirm
+                            title={`回滚到 ${versionLabel(version.version)}？`}
+                            description="将复制这一版内容生成新的活动版本，并立即生效。"
+                            okText="确认回滚"
+                            cancelText="取消"
+                            disabled={locked}
+                            onConfirm={() => confirmRollback(version)}
                           >
-                            快照
-                          </Button>
-                          {!active ? (
-                            <Popconfirm
-                              title={`回滚到 ${versionLabel(version.version)}？`}
-                              description="将复制这一版内容生成新的活动版本，并立即生效。"
-                              okText="确认回滚"
-                              cancelText="取消"
+                            <Button
+                              size="small"
+                              type="link"
+                              icon={<RollbackOutlined />}
                               disabled={locked}
-                              onConfirm={() => confirmRollback(version)}
+                              onClick={(event) => event.stopPropagation()}
                             >
-                              <Button
-                                size="small"
-                                type="link"
-                                icon={<RollbackOutlined />}
-                                disabled={locked}
-                                onClick={(event) => event.stopPropagation()}
-                              >
-                                回滚
-                              </Button>
-                            </Popconfirm>
-                          ) : null}
-                        </Space>
-                      </Flex>
-                      <span className="mono" style={{ fontSize: 12, color: "rgba(128,128,128,1)" }}>
-                        {formatShortDateTime(version.createdAt)}
-                      </span>
-                    </div>
-                  </List.Item>
+                              回滚
+                            </Button>
+                          </Popconfirm>
+                        ) : null}
+                      </Space>
+                    </Flex>
+                    <span className="mono" style={{ fontSize: 12, color: "rgba(128,128,128,1)" }}>
+                      {formatShortDateTime(version.createdAt)}
+                    </span>
+                  </div>
                 );
-              }}
-            />
+              })}
+            </div>
           )}
         </Card>
 

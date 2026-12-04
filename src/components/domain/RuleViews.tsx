@@ -1,6 +1,6 @@
 "use client";
 
-import { Empty, List, Space, Tag, Typography } from "antd";
+import { Empty, Flex, Space, Tag, Typography } from "antd";
 import { formatDateTime, formatShortDateTime } from "@/lib/client/labels";
 import type { RuleDiff, RuleEntry, RuleVersion, RuleVersionSummary } from "@/lib/client/types";
 import { RuleSourceTag } from "../ui/Status";
@@ -15,24 +15,25 @@ export function RuleEntryList({ entries }: { entries: RuleEntry[] }) {
     );
   }
   return (
-    <List
-      size="small"
-      dataSource={entries}
-      rowKey={(entry) => entry.key}
-      renderItem={(entry) => (
-        <List.Item>
-          <div style={{ width: "100%" }}>
-            <Typography.Text className="mono" type="secondary" style={{ fontSize: 12 }}>
-              {entry.key}
-            </Typography.Text>
-            <div style={{ fontWeight: 600 }}>{entry.prohibition}</div>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              原因：{entry.reason}
-            </Typography.Text>
-          </div>
-        </List.Item>
-      )}
-    />
+    <div>
+      {entries.map((entry) => (
+        <div
+          key={entry.key}
+          style={{
+            borderBottom: "1px solid rgba(128,128,128,0.16)",
+            padding: "8px 0",
+          }}
+        >
+          <Typography.Text className="mono" type="secondary" style={{ fontSize: 12 }}>
+            {entry.key}
+          </Typography.Text>
+          <div style={{ fontWeight: 600 }}>{entry.prohibition}</div>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            原因：{entry.reason}
+          </Typography.Text>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -124,51 +125,43 @@ export function RuleVersionTimeline({
     return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有规则版本" />;
   }
   return (
-    <List
-      size="small"
-      dataSource={versions}
-      rowKey={(version) => version.id}
-      renderItem={(version) => {
+    <div>
+      {versions.map((version) => {
         const active = version.id === activeVersionId;
         const selected = selectedIds.includes(version.id);
         return (
-          <List.Item
+          <div
+            key={version.id}
             onClick={() => onSelect?.(version)}
             style={{
               cursor: onSelect ? "pointer" : "default",
-              paddingInline: 10,
+              padding: "8px 10px",
               borderRadius: 6,
-              background: selected ? "rgba(22,119,255,0.1)" : active ? "rgba(22,119,255,0.06)" : undefined,
+              background: selected
+                ? "rgba(22,119,255,0.1)"
+                : active
+                  ? "rgba(22,119,255,0.06)"
+                  : undefined,
               border: selected ? "1px solid #1677ff" : "1px solid transparent",
               marginBottom: 4,
             }}
-            actions={
-              active ? [
-                <Tag key="active" color="success" style={{ marginInlineEnd: 0 }}>
-                  当前生效
-                </Tag>,
-              ] : undefined
-            }
           >
-            <List.Item.Meta
-              title={
-                <Space size={6}>
-                  <span className="mono" style={{ fontSize: 16 }}>
-                    v{String(version.version).padStart(2, "0")}
-                  </span>
-                  <RuleSourceTag source={version.source} />
-                </Space>
-              }
-              description={
-                <span className="mono" style={{ fontSize: 12 }}>
-                  {formatShortDateTime(version.createdAt)}
+            <Flex justify="space-between" align="center">
+              <Space size={6}>
+                <span className="mono" style={{ fontSize: 16 }}>
+                  v{String(version.version).padStart(2, "0")}
                 </span>
-              }
-            />
-          </List.Item>
+                <RuleSourceTag source={version.source} />
+                {active ? <Tag color="success">当前生效</Tag> : null}
+              </Space>
+              <span className="mono" style={{ fontSize: 12, color: "rgba(128,128,128,1)" }}>
+                {formatShortDateTime(version.createdAt)}
+              </span>
+            </Flex>
+          </div>
         );
-      }}
-    />
+      })}
+    </div>
   );
 }
 

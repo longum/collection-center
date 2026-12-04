@@ -1,11 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import {
+  Alert,
+  Card,
+  Collapse,
+  Descriptions,
+  Empty,
+  Flex,
+  Space,
+  Table,
+  Tag,
+  Typography,
+} from "antd";
+import type { ColumnsType } from "antd/es/table";
 import { formatScore, formatShortDateTime } from "@/lib/client/labels";
 import type { DecisionCandidate, DecisionLog, DecisionTarget } from "@/lib/client/types";
-import { CheckTypeTag, OutcomeBadge, TaskStatusBadge } from "../ui/Badge";
-import { Button } from "../ui/Button";
-import { Icon } from "../ui/Icon";
+import { CheckTypeTag, OutcomeTag, TaskStatusTag } from "../ui/Status";
 
 /** 契约把快照定义为开放 record，展示时只读取已知字段。 */
 function readTarget(log: DecisionLog): DecisionTarget {
@@ -31,54 +41,70 @@ function readTarget(log: DecisionLog): DecisionTarget {
   };
 }
 
-function CandidateRow({
-  candidate,
-  matched,
-}: {
-  candidate: DecisionCandidate;
-  matched: boolean;
-}) {
-  const judgment = candidate.judgment;
-  return (
-    <div className={`candidate${matched ? " matched" : ""}`}>
-      <div style={{ minWidth: 0 }}>
-        <div className="row" style={{ gap: 6 }}>
-          <span className="mono muted-2">{candidate.key}</span>
-          <span className="strong truncate" title={candidate.name}>
-            {candidate.name}
-          </span>
-          {candidate.status ? <TaskStatusBadge status={candidate.status} /> : null}
-          {matched ? <span className="badge danger">命中</span> : null}
-        </div>
+const candidateColumns: ColumnsType<DecisionCandidate> = [
+  {
+    title: "候选",
+    dataIndex: "name",
+    render: (_, candidate) => (
+      <Space orientation="vertical" size={0}>
+        <Space size={6} wrap>
+          <Typography.Text strong>{candidate.name}</Typography.Text>
+          {candidate.status ? <TaskStatusTag status={candidate.status} /> : null}
+        </Space>
+        <Typography.Text type="secondary" className="mono" style={{ fontSize: 12 }}>
+          {candidate.key}
+        </Typography.Text>
         {candidate.negativeReason ? (
-          <div className="muted text-xs" style={{ marginTop: 2 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             否定原因：{candidate.negativeReason}
-          </div>
+          </Typography.Text>
         ) : null}
-        {judgment ? (
-          <div className="judgment">
+      </Space>
+    ),
+  },
+  {
+    title: "相似度",
+    dataIndex: "score",
+    width: 90,
+    align: "right",
+    render: (value: number) => <span className="mono">{formatScore(value)}</span>,
+  },
+  {
+    title: "判定",
+    key: "judgment",
+    render: (_, candidate) => {
+      const judgment = candidate.judgment;
+      if (!judgment) return <Tag>未判定</Tag>;
+      return (
+        <Space orientation="vertical" size={2} style={{ fontSize: 12 }}>
+          <Space size={8} wrap>
             {judgment.sameIntent !== null ? (
-              <span>意图相同：{judgment.sameIntent ? "是" : "否"}</span>
+              <Tag color={judgment.sameIntent ? "warning" : "default"}>
+                意图相同：{judgment.sameIntent ? "是" : "否"}
+              </Tag>
             ) : null}
             {judgment.sameObjects !== null ? (
-              <span>对象相同：{judgment.sameObjects ? "是" : "否"}</span>
+              <Tag color={judgment.sameObjects ? "warning" : "default"}>
+                对象相同：{judgment.sameObjects ? "是" : "否"}
+              </Tag>
             ) : null}
             {judgment.appliesSameReason !== null ? (
-              <span>适用同一原因：{judgment.appliesSameReason ? "是" : "否"}</span>
+              <Tag color={judgment.appliesSameReason ? "warning" : "default"}>
+                同一原因：{judgment.appliesSameReason ? "是" : "否"}
+              </Tag>
             ) : null}
-            <span>置信度 {formatScore(judgment.confidence)}</span>
-            <span>依据：{judgment.basis}</span>
-          </div>
-        ) : (
-          <div className="judgment">
-            <span>未判定</span>
-          </div>
-        )}
-      </div>
-      <div className="col-num muted text-xs nowrap">相似度 {formatScore(candidate.score)}</div>
-    </div>
-  );
-}
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              置信度 {formatScore(judgment.confidence)}
+            </Typography.Text>
+          </Space>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            依据：{judgment.basis}
+          </Typography.Text>
+        </Space>
+      );
+    },
+  },
+];
 
 export function DecisionLogCard({
   log,
@@ -87,103 +113,95 @@ export function DecisionLogCard({
   log: DecisionLog;
   defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
   const target = readTarget(log);
   return (
-    <div className="decision">
-      <div className="decision-head">
-        <div className="row" style={{ gap: 8 }}>
+    <Card
+      size="small"
+      title={
+        <Space size={8} wrap>
           <CheckTypeTag checkType={log.checkType} />
-          <OutcomeBadge outcome={log.outcome} />
-          <span className="muted text-xs">
-            {formatShortDateTime(log.createdAt)} · {log.latencyMs} ms
-          </span>
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={open ? "chevronDown" : "chevronRight"}
-          onClick={() => setOpen((value) => !value)}
-          aria-expanded={open}
-        >
-          {open ? "收起" : "展开"}
-        </Button>
-      </div>
-      {open ? (
-        <div className="decision-body">
-          <div className="decision-evidence">{log.evidence}</div>
-          {log.failureCode ? (
-            <div className="notice danger" style={{ marginBottom: 12 }}>
-              <span className="notice-icon">
-                <Icon name="alert" size={14} />
-              </span>
-              <div className="notice-body">故障码：{log.failureCode}</div>
-            </div>
-          ) : null}
+          <OutcomeTag outcome={log.outcome} />
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <span className="mono">{formatShortDateTime(log.createdAt)}</span> · {log.latencyMs} ms
+          </Typography.Text>
+        </Space>
+      }
+    >
+      <Space orientation="vertical" size={12} style={{ width: "100%" }}>
+        <Typography.Paragraph style={{ marginBottom: 0 }}>{log.evidence}</Typography.Paragraph>
+        {log.failureCode ? (
+          <Alert type="error" showIcon title={`故障码：${log.failureCode}`} />
+        ) : null}
 
-          <div className="stack-2">
-            <div className="muted text-xs">
-              判定对象（生成时的原始文本）
+        <Descriptions size="small" column={1} bordered>
+          <Descriptions.Item label="判定对象">
+            <Typography.Text strong>{target.name}</Typography.Text>
+            <div style={{ marginTop: 4 }}>
+              {target.steps.map((step, index) => (
+                <div key={index} style={{ fontSize: 12, color: "rgba(128,128,128,1)" }}>
+                  {index + 1}. {step}
+                </div>
+              ))}
             </div>
-            <div className="diff-entry">
-              <div className="strong">{target.name}</div>
-              <ol className="step-list" style={{ marginTop: 6 }}>
-                {target.steps.map((step, index) => (
-                  <li key={index} className="text-xs muted">
-                    {index + 1}. {step}
-                  </li>
-                ))}
-              </ol>
-              <div className="row-wrap" style={{ marginTop: 6 }}>
-                {target.materialNames.map((name) => (
-                  <span key={name} className="tag">
-                    {name}
-                  </span>
-                ))}
-              </div>
-            </div>
-          </div>
+            <Space wrap size={4} style={{ marginTop: 6 }}>
+              {target.materialNames.map((name) => (
+                <Tag key={name}>{name}</Tag>
+              ))}
+            </Space>
+          </Descriptions.Item>
+        </Descriptions>
 
-          <div className="stack-2" style={{ marginTop: 12 }}>
-            <div className="muted text-xs">
-              检索候选（{log.candidates.length} 条，按相似度排序）
-            </div>
-            {log.candidates.length === 0 ? (
-              <div className="empty-cell">没有候选</div>
-            ) : (
-              <div className="candidate-list">
-                {log.candidates.map((candidate) => (
-                  <CandidateRow
-                    key={candidate.key}
-                    candidate={candidate}
-                    matched={candidate.key === log.matchedCandidateKey}
+        <Collapse
+          size="small"
+          defaultActiveKey={defaultOpen ? ["candidates"] : []}
+          items={[
+            {
+              key: "candidates",
+              label: `检索候选（${log.candidates.length} 条，按相似度排序）`,
+              children:
+                log.candidates.length === 0 ? (
+                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有候选" />
+                ) : (
+                  <Table<DecisionCandidate>
+                    rowKey="key"
+                    size="small"
+                    columns={candidateColumns}
+                    dataSource={log.candidates}
+                    pagination={false}
+                    rowClassName={(candidate) =>
+                      candidate.key === log.matchedCandidateKey ? "ant-table-row-selected" : ""
+                    }
                   />
-                ))}
-              </div>
-            )}
-          </div>
+                ),
+            },
+          ]}
+        />
 
-          <div className="decision-versions">
-            <span>向量 {log.embeddingVersion}</span>
-            <span>判定 {log.judgeVersion}</span>
-            <span>提示词 {log.promptVersion}</span>
-            <span>策略 {log.policyVersion}</span>
-          </div>
-        </div>
-      ) : null}
-    </div>
+        <Flex gap={6} wrap>
+          <Tag className="mono">向量 {log.embeddingVersion}</Tag>
+          <Tag className="mono">判定 {log.judgeVersion}</Tag>
+          <Tag className="mono">提示词 {log.promptVersion}</Tag>
+          <Tag className="mono">策略 {log.policyVersion}</Tag>
+        </Flex>
+      </Space>
+    </Card>
   );
 }
 
-export function DecisionLogList({ logs }: { logs: DecisionLog[] }) {
+export function DecisionLogList({ logs, defaultOpen = true }: { logs: DecisionLog[]; defaultOpen?: boolean }) {
   if (logs.length === 0) {
-    return <div className="empty-cell">没有判定日志（存量导入任务不经过过滤管线）</div>;
+    return (
+      <Empty
+        image={Empty.PRESENTED_IMAGE_SIMPLE}
+        description="没有判定日志（存量导入任务不经过过滤管线）"
+      />
+    );
   }
   return (
-    <div>
+    <Space orientation="vertical" size={12} style={{ width: "100%" }}>
       {logs.map((log) => (
-        <DecisionLogCard key={log.id} log={log} />
+        <DecisionLogCard key={log.id} log={log} defaultOpen={defaultOpen} />
       ))}
-    </div>
+    </Space>
   );
 }

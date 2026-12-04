@@ -1,5 +1,6 @@
 "use client";
 
+import { Flex, Progress, Statistic, Typography } from "antd";
 import { formatNumber, formatPercent } from "@/lib/client/labels";
 import type { BatchProgress } from "@/lib/client/types";
 
@@ -11,59 +12,43 @@ export function BatchFunnel({
   requestedCount: number;
 }) {
   const cells = [
-    { label: "目标", value: formatNumber(requestedCount), hint: "槽位", tone: "" },
+    { label: "目标槽位", value: formatNumber(requestedCount), hint: "请求生成" },
     {
-      label: "生成",
+      label: "生成合格",
       value: formatNumber(progress.generatedCount),
-      hint: `结构合格 · 无效 ${formatNumber(progress.invalidCount)}`,
-      tone: "",
+      hint: `无效 ${formatNumber(progress.invalidCount)}`,
     },
     {
-      label: "过滤",
+      label: "过滤通过",
       value: formatNumber(progress.filterPassedCount),
-      hint: `完成 · 舍弃 ${formatNumber(progress.machineDiscardedCount)}`,
-      tone: "accent",
+      hint: `机器舍弃 ${formatNumber(progress.machineDiscardedCount)}`,
     },
     {
-      label: "待审",
+      label: "待审核",
       value: formatNumber(progress.pendingReviewCount),
-      hint: progress.pendingReviewCount > 0 ? "已开放审核" : "过滤通过 · 审核尚未开放",
-      tone: "",
+      hint: progress.pendingReviewCount > 0 ? "已开放审核" : "审核尚未开放",
     },
     {
       label: "通过 / 拒绝",
       value: `${formatNumber(progress.reviewApprovedCount)} / ${formatNumber(progress.humanRejectedCount)}`,
-      hint: `人审通过率 ${formatPercent(progress.reviewApprovalRate)}`,
-      tone: "",
+      hint: `通过率 ${formatPercent(progress.reviewApprovalRate)}`,
     },
   ];
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(5,minmax(0,1fr))", gap: 8 }}>
-      {cells.map((cell, index) => (
-        <div
-          key={cell.label}
-          style={{
-            minWidth: 0,
-            paddingLeft: index === 0 ? 8 : 8,
-            borderLeft: index === 0 ? "0" : "1px solid var(--line)",
-          }}
-        >
-          <div className="metric-label" style={{ display: "block" }}>{cell.label}</div>
-          <strong
-            className="mono"
-            style={{
-              display: "block",
-              margin: "2px 0",
-              fontSize: 25,
-              lineHeight: 1.15,
-              fontWeight: 500,
-              color: cell.tone === "accent" ? "var(--accent)" : "var(--ink)",
-            }}
-          >
-            {cell.value}
-          </strong>
-          <span className="muted" style={{ fontSize: 11 }}>{cell.hint}</span>
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
+        gap: 12,
+      }}
+    >
+      {cells.map((cell) => (
+        <div key={cell.label} style={{ minWidth: 0 }}>
+          <Statistic title={cell.label} value={cell.value} styles={{ content: { fontSize: 24 } }} />
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {cell.hint}
+          </Typography.Text>
         </div>
       ))}
     </div>

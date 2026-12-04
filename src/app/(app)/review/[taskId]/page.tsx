@@ -1,27 +1,39 @@
 "use client";
 
+import { ArrowRightOutlined, CheckOutlined, EditOutlined, CloseOutlined } from "@ant-design/icons";
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Descriptions,
+  Drawer,
+  Empty,
+  Flex,
+  Form,
+  Input,
+  Modal,
+  Progress,
+  Radio,
+  Space,
+  Table,
+  Tag,
+  Tooltip,
+  Typography,
+} from "antd";
+import type { ColumnsType } from "antd/es/table";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DecisionLogCard } from "@/components/domain/DecisionLogView";
-import { MaterialConfirmDialog } from "@/components/domain/MaterialRefList";
+import { MaterialRefList, MaterialConfirmDialog } from "@/components/domain/MaterialRefList";
 import { TaskEditor } from "@/components/domain/TaskEditor";
 import { RequireRole } from "@/components/layout/RequireRole";
-import {
-  OutcomeBadge,
-  PurchaseStatusBadge,
-  ResolutionBadge,
-  SourceTag,
-  TaskStatusBadge,
-} from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { Card, Notice, PageHeader } from "@/components/ui/Card";
-import { Field, Textarea, TextInput } from "@/components/ui/Form";
-import { Drawer, Modal } from "@/components/ui/Overlay";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/States";
-import { useToast } from "@/components/ui/Toast";
+import { LoadError, NotFound, PageLoading } from "@/components/ui/AsyncState";
+import { PageHeader, PageStack } from "@/components/ui/Page";
+import { SourceTag, TaskStatusTag } from "@/components/ui/Status";
 import { api } from "@/lib/client/api";
-import { ApiError, describeError, fieldErrorMap } from "@/lib/client/errors";
+import { ApiError, describeError } from "@/lib/client/errors";
 import { rejectFormSchema, taskInputSchema, zodFieldErrors } from "@/lib/client/forms";
 import { useAsync, useDocumentTitle, useMutation } from "@/lib/client/hooks";
 import {
@@ -33,6 +45,7 @@ import {
 } from "@/lib/client/labels";
 import type {
   CheckType,
+  DecisionLog,
   MaterialChoice,
   MaterialRef,
   TaskDetail,
@@ -54,7 +67,12 @@ function toInput(task: TaskDetail): TaskInput {
   };
 }
 
-function RejectDialog({
+interface RejectValues {
+  negativeReason: string;
+  missedCheck: "" | CheckType;
+}
+
+function RejectModal({
   open,
   onClose,
   onSubmit,
@@ -67,103 +85,78 @@ function RejectDialog({
   pending: boolean;
   error: unknown;
 }) {
-  const [reason, setReason] = useState("");
-  const [missedCheck, setMissedCheck] = useState<"" | CheckType>("");
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [form] = Form.useForm<RejectValues>();
 
   useEffect(() => {
-    if (open) {
-      setReason("");
-      setMissedCheck("");
-      setErrors({});
-    }
-  }, [open]);
-
-  const submit = () => {
-    const parsed = rejectFormSchema.safeParse({ negativeReason: reason, missedCheck });
-    if (!parsed.success) {
-      setErrors(zodFieldErrors(parsed.error));
-      return;
-    }
-    setErrors({});
-    onSubmit({
-      negativeReason: parsed.data.negativeReason,
-      missedCheck: parsed.data.missedCheck === "" ? null : parsed.data.missedCheck,
-    });
-  };
+    if (open) form.resetFields();
+  }, [open, form]);
 
   return (
     <Modal
       open={open}
-      onClose={pending ? () => undefined : onClose}
+      onCancel={pending ? undefined : onClose}
       title="拒绝任务"
-      sub="拒绝原因必填，会随任务保存并作为后续否定原因检查与规则更新的依据。"
-      footer={
-        <>
-          <Button onClick={onClose} disabled={pending}>
-            取消
-          </Button>
-          <Button variant="danger" onClick={submit} loading={pending}>
-            确认拒绝
-          </Button>
-        </>
-      }
+      width={620}
+      centered
+      okText="确认拒绝"
+      cancelText="取消"
+      okButtonProps={{ danger: true, loading: pending }}
+      onOk={() => form.submit()}
     >
-      <div className="stack-4">
-        <Field
+      <Form<RejectValues>
+        form={form}
+        layout="vertical"
+        initialValues={{ negativeReason: "", missedCheck: "" }}
+        onFinish={(values) => {
+          const parsed = rejectFormSchema.safeParse(values);
+          if (!parsed.success) {
+            const issue = parsed.error.issues[0];
+            form.setFields([{ name: issue.path[0] as keyof RejectValues, errors: [issue.message] }]);
+            return;
+          }
+          onSubmit({
+            negativeReason: parsed.data.negativeReason,
+            missedCheck: parsed.data.missedCheck === "" ? null : parsed.data.missedCheck,
+          });
+        }}
+      >
+        <Form.Item
           label="否定原因"
-          required
-          error={errors.negativeReason}
-          hint="写清为什么这条任务不该生成，1–2000 字。规则 Agent 会据此归纳否定规则。"
+          name="negativeReason"
+          rules={[
+            { required: true, message: "请填写否定原因" },
+            { max: 2000, message: "否定原因最多 2000 个字符" },
+          ]}
+          extra="写清为什么这条任务不该生成，1–2000 字。规则 Agent 会据此归纳否定规则。"
         >
-          <Textarea
-            value={reason}
+          <Input.TextArea
             rows={5}
             maxLength={2000}
-            invalid={Boolean(errors.negativeReason)}
+            showCount
             placeholder="例如：需要本体移动才能完成，超出机械臂能力范围"
-            onChange={(event) => setReason(event.target.value)}
           />
-        </Field>
-
-        <div className="field">
-          <span className="field-label">判定漏杀标记（可选）</span>
-          <span className="field-hint">
-            如果这条任务本该被自动过滤掉，勾选对应标记，用于评估判定模型；带标记的任务不进入规则 Agent 的输入。
-          </span>
-          <div className="stack-2" style={{ marginTop: 4 }}>
-            {(
-              [
-                { value: "", label: "不标记" },
-                { value: "duplicate", label: `漏杀：${MISSED_CHECK_LABELS.duplicate}` },
-                { value: "negative_reason", label: `漏杀：${MISSED_CHECK_LABELS.negative_reason}` },
-              ] as const
-            ).map((option) => (
-              <label key={option.value} className="checkbox">
-                <input
-                  type="radio"
-                  name="missed-check"
-                  checked={missedCheck === option.value}
-                  onChange={() => setMissedCheck(option.value)}
-                />
-                <span>{option.label}</span>
-              </label>
-            ))}
-          </div>
-        </div>
-
-        <div className="consequence danger">
-          <div className="strong">操作后果</div>
-          <ul>
-            <li>任务立即进入人工拒绝库，可在任务库检索与导出</li>
-            <li>否定原因会成为后续否定原因检查的检索依据</li>
-            <li>提交批次后，规则 Agent 会用未标记漏杀的原因更新否定规则</li>
-            <li>裁决后不可撤销</li>
-          </ul>
-        </div>
-
-        {error ? <Notice tone="danger">{describeError(error)}</Notice> : null}
-      </div>
+        </Form.Item>
+        <Form.Item
+          label="判定漏杀标记（可选）"
+          name="missedCheck"
+          extra="如果这条任务本该被自动过滤掉，勾选对应标记，用于评估判定模型；带标记的任务不进入规则 Agent 的输入。"
+        >
+          <Radio.Group
+            options={[
+              { value: "", label: "不标记" },
+              { value: "duplicate", label: `漏杀：${MISSED_CHECK_LABELS.duplicate}` },
+              { value: "negative_reason", label: `漏杀：${MISSED_CHECK_LABELS.negative_reason}` },
+            ]}
+          />
+        </Form.Item>
+        <Alert
+          type="warning"
+          showIcon
+          title="操作后果"
+          description="任务立即进入人工拒绝库，可在任务库检索与导出；否定原因会成为后续否定原因检查的检索依据；裁决后不可撤销。"
+        />
+        {error ? <Alert type="error" showIcon title={describeError(error)} style={{ marginTop: 12 }} /> : null}
+      </Form>
     </Modal>
   );
 }
@@ -246,132 +239,125 @@ function EditApproveDrawer({
       open={open}
       onClose={pending ? () => undefined : onClose}
       title="编辑后通过"
-      sub="保存修改并确认通过，任务跳过自动过滤，直接进入已通过任务库。"
-      wide
+      size={720}
       footer={
-        <>
+        <Flex justify="flex-end" gap={8}>
           <Button onClick={onClose} disabled={pending}>
             取消
           </Button>
-          <Button variant="primary" onClick={submit} loading={pending}>
+          <Button type="primary" onClick={submit} loading={pending}>
             保存并通过
           </Button>
-        </>
+        </Flex>
       }
     >
-      <div className="stack-4">
+      <Space orientation="vertical" size={16} style={{ width: "100%" }}>
+        <Alert
+          type="info"
+          showIcon
+          title="保存修改并确认通过"
+          description="任务跳过自动过滤，直接进入已通过任务库。"
+        />
         {unconfirmed.length > 0 ? (
-          <Card title="需要确认的新物料" sub="保存前必须确认这些物料是已有物料还是新物料">
-            <div className="stack-3">
+          <Card title="需要确认的新物料" extra="保存前必须确认">
+            <Space orientation="vertical" size={12} style={{ width: "100%" }}>
               {unconfirmed.map((item) => {
                 const choice = choices[item.inputName] ?? { mode: "new" };
                 return (
-                  <div key={item.inputName} className="material-row pending">
-                    <div className="material-main stack-2">
-                      <div className="material-name">{item.inputName}</div>
-                      <div className="row" role="radiogroup" aria-label={`${item.inputName} 确认方式`}>
-                        <label className="checkbox">
-                          <input
-                            type="radio"
-                            checked={choice.mode === "existing"}
-                            disabled={item.candidates.length === 0}
-                            onChange={() =>
-                              setChoices({
-                                ...choices,
-                                [item.inputName]: {
-                                  mode: "existing",
+                  <Card key={item.inputName} size="small" title={item.inputName}>
+                    <Radio.Group
+                      value={choice.mode}
+                      onChange={(event) => {
+                        const mode = event.target.value as "existing" | "new";
+                        setChoices({
+                          ...choices,
+                          [item.inputName]:
+                            mode === "existing"
+                              ? {
+                                  mode,
                                   materialId: item.candidates[0]?.materialId,
-                                },
-                              })
-                            }
-                          />
-                          <span>关联已有物料</span>
-                        </label>
-                        <label className="checkbox">
-                          <input
-                            type="radio"
-                            checked={choice.mode === "new"}
-                            onChange={() =>
-                              setChoices({
-                                ...choices,
-                                [item.inputName]: { mode: "new", name: item.inputName },
-                              })
-                            }
-                          />
-                          <span>确认为新物料</span>
-                        </label>
-                      </div>
-                      {choice.mode === "existing" ? (
-                        item.candidates.length === 0 ? (
-                          <span className="field-hint">没有候选，只能确认为新物料。</span>
-                        ) : (
-                          <div className="candidate-list">
-                            {item.candidates.map((candidate) => (
-                              <label key={candidate.materialId} className="candidate">
-                                <span className="row" style={{ gap: 6 }}>
-                                  <input
-                                    type="radio"
-                                    name={`choice-${item.inputName}`}
-                                    checked={choice.materialId === candidate.materialId}
-                                    onChange={() =>
-                                      setChoices({
-                                        ...choices,
-                                        [item.inputName]: {
-                                          mode: "existing",
-                                          materialId: candidate.materialId,
-                                        },
-                                      })
-                                    }
-                                  />
-                                  <span>{candidate.name}</span>
-                                </span>
-                                <span className="mono muted-2">{formatScore(candidate.score)}</span>
-                              </label>
-                            ))}
-                          </div>
-                        )
+                                }
+                              : { mode, name: item.inputName },
+                        });
+                      }}
+                      options={[
+                        {
+                          value: "existing",
+                          label: "关联已有物料",
+                          disabled: item.candidates.length === 0,
+                        },
+                        { value: "new", label: "确认为新物料" },
+                      ]}
+                    />
+                    {choice.mode === "existing" ? (
+                      item.candidates.length === 0 ? (
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          没有候选，只能确认为新物料。
+                        </Typography.Text>
                       ) : (
-                        <TextInput
-                          value={choice.name ?? ""}
-                          maxLength={120}
+                        <Radio.Group
+                          value={choice.materialId}
                           onChange={(event) =>
                             setChoices({
                               ...choices,
-                              [item.inputName]: { mode: "new", name: event.target.value },
+                              [item.inputName]: {
+                                mode: "existing",
+                                materialId: event.target.value as string,
+                              },
                             })
                           }
-                        />
-                      )}
-                    </div>
-                  </div>
+                          style={{ width: "100%", marginTop: 8 }}
+                        >
+                          <Space orientation="vertical" size={4} style={{ width: "100%" }}>
+                            {item.candidates.map((candidate) => (
+                              <Radio key={candidate.materialId} value={candidate.materialId}>
+                                {candidate.name}{" "}
+                                <span className="mono" style={{ fontSize: 12, opacity: 0.6 }}>
+                                  {formatScore(candidate.score)}
+                                </span>
+                              </Radio>
+                            ))}
+                          </Space>
+                        </Radio.Group>
+                      )
+                    ) : (
+                      <Input
+                        value={choice.name ?? ""}
+                        maxLength={120}
+                        onChange={(event) =>
+                          setChoices({
+                            ...choices,
+                            [item.inputName]: { mode: "new", name: event.target.value },
+                          })
+                        }
+                        style={{ marginTop: 8 }}
+                      />
+                    )}
+                  </Card>
                 );
               })}
-              <Button size="sm" variant="ghost" onClick={onClearUnconfirmed}>
+              <Button size="small" type="text" onClick={onClearUnconfirmed}>
                 重新解析
               </Button>
-            </div>
+            </Space>
           </Card>
         ) : null}
 
         <TaskEditor value={value} onChange={setValue} errors={errors} disabled={pending} />
-
-        {error ? <Notice tone="danger">{describeError(error)}</Notice> : null}
-      </div>
+        {error ? <Alert type="error" showIcon title={describeError(error)} /> : null}
+      </Space>
     </Drawer>
   );
 }
 
 function ReviewDetail({ taskId }: { taskId: string }) {
   const router = useRouter();
-  const toast = useToast();
+  const { message, modal } = App.useApp();
 
   const [rejectOpen, setRejectOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState<UnconfirmedMaterialDetail[]>([]);
   const [confirmTarget, setConfirmTarget] = useState<MaterialRef | null>(null);
-  const [confirmMode, setConfirmMode] = useState<"existing" | "new">("existing");
-  const [showLogs, setShowLogs] = useState(false);
-  const [submitConfirm, setSubmitConfirm] = useState(false);
 
   const taskState = useAsync(
     useCallback((signal: AbortSignal) => api.review.getTask(taskId, signal), [taskId]),
@@ -402,8 +388,8 @@ function ReviewDetail({ taskId }: { taskId: string }) {
     { enabled: Boolean(task?.batchId) },
   );
 
-  const decide = useMutation(
-    async (input: Parameters<typeof api.review.decide>[1]) => api.review.decide(taskId, input),
+  const decide = useMutation(async (input: Parameters<typeof api.review.decide>[1]) =>
+    api.review.decide(taskId, input),
   );
   const confirmMaterial = useMutation(
     async (input: {
@@ -424,8 +410,8 @@ function ReviewDetail({ taskId }: { taskId: string }) {
   }, [queue, currentIndex]);
 
   const goNext = useCallback(
-    (message: string) => {
-      toast.success(message);
+    (text: string) => {
+      message.success(text);
       queueState.reload();
       if (nextTask) {
         router.push(`/review/${nextTask.id}`);
@@ -433,7 +419,7 @@ function ReviewDetail({ taskId }: { taskId: string }) {
         taskState.reload();
       }
     },
-    [nextTask, router, toast, queueState, taskState],
+    [nextTask, router, message, queueState, taskState],
   );
 
   const approve = useCallback(async () => {
@@ -443,16 +429,16 @@ function ReviewDetail({ taskId }: { taskId: string }) {
       goNext("已通过，任务进入已通过任务库");
     } catch (error) {
       if (error instanceof ApiError && error.code === "UNCONFIRMED_MATERIALS") {
-        toast.error("还有待确认的新物料", "请先在物料列表里确认，再通过。");
+        message.error("还有待确认的新物料，请先在物料列表里确认，再通过");
       } else {
-        toast.error("通过失败", describeError(error));
+        message.error(describeError(error));
       }
     }
-  }, [task, decide, goNext, toast]);
+  }, [task, decide, goNext, message]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (rejectOpen || editOpen || confirmTarget || submitConfirm) return;
+      if (rejectOpen || editOpen || confirmTarget) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -477,29 +463,30 @@ function ReviewDetail({ taskId }: { taskId: string }) {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [approve, rejectOpen, editOpen, confirmTarget, submitConfirm]);
+  }, [approve, rejectOpen, editOpen, confirmTarget]);
 
-  if (taskState.loading && !task) return <LoadingState label="正在加载任务…" />;
+  if (taskState.loading && !task) return <PageLoading label="正在加载任务…" />;
   if (taskState.error) {
     const notFound = taskState.error instanceof ApiError && taskState.error.isNotFound;
     return (
-      <div className="stack-4">
-        <PageHeader eyebrow="生产 / 人工裁决" title="人工审核" breadcrumb={[{ label: "人工审核", href: "/review" }]} />
+      <PageStack>
+        <PageHeader
+          title="人工审核"
+          backHref="/review"
+          backLabel="返回审核队列"
+          breadcrumb={[{ title: "人工审核", href: "/review" }, { title: "审核任务" }]}
+        />
         {notFound ? (
-          <EmptyState
-            title="这条任务已不在审核队列"
-            description="可能已经裁决，或所属批次尚未开放审核。"
-            icon="review"
-            action={
-              <Link href="/review" className="btn btn-sm">
-                返回审核队列
-              </Link>
-            }
-          />
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="这条任务已不在审核队列，可能已经裁决或批次尚未开放审核。"
+          >
+            <Button href="/review">返回审核队列</Button>
+          </Empty>
         ) : (
-          <ErrorState error={taskState.error} onRetry={taskState.reload} />
+          <LoadError error={taskState.error} onRetry={taskState.reload} />
         )}
-      </div>
+      </PageStack>
     );
   }
   if (!task) return null;
@@ -515,390 +502,350 @@ function ReviewDetail({ taskId }: { taskId: string }) {
     ? batch.progress.reviewApprovedCount + batch.progress.humanRejectedCount + batch.progress.pendingReviewCount
     : 0;
 
+  const submitBlocked = !batch || batch.progress.pendingReviewCount > 0 || batch.status !== "reviewing";
+  const submitTip = !batch
+    ? "存量任务没有批次"
+    : batch.progress.pendingReviewCount > 0
+      ? `还有 ${batch.progress.pendingReviewCount} 条未审核`
+      : "提交整批并触发规则更新";
+
+  const confirmSubmitBatch = () => {
+    if (!batch) return;
+    if (submitBlocked) {
+      message.warning(submitTip);
+      return;
+    }
+    modal.confirm({
+      title: "提交整批审核？",
+      content: "提交将触发规则 Agent 更新否定规则；新版生效前分类保持锁定。",
+      okText: "确认提交",
+      cancelText: "取消",
+      onOk: async () => {
+        try {
+          await submitBatch.run(batch.id);
+          message.success("已提交整批，规则更新中");
+          batchState.reload();
+        } catch (error) {
+          message.error(describeError(error));
+        }
+      },
+    });
+  };
+
+  const decisionColumns: ColumnsType<DecisionLog> = [
+    {
+      title: "检查",
+      dataIndex: "checkType",
+      width: 140,
+      render: (value: CheckType) => CHECK_TYPE_LABELS[value],
+    },
+    {
+      title: "结论",
+      dataIndex: "outcome",
+      width: 100,
+      render: (value: DecisionLog["outcome"]) => <Tag>{value}</Tag>,
+    },
+    {
+      title: "耗时",
+      dataIndex: "latencyMs",
+      width: 90,
+      align: "right",
+      render: (value: number) => <span className="mono">{value} ms</span>,
+    },
+    {
+      title: "证据",
+      dataIndex: "evidence",
+      render: (value: string) => (
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {value}
+        </Typography.Text>
+      ),
+    },
+  ];
+
   return (
-    <div className="stack-4">
+    <PageStack>
       <PageHeader
-        eyebrow="生产 / 人工裁决"
-        title="人工审核"
+        title="审核任务"
         description={
           <>
             {category?.name ?? shortId(task.categoryId)} ·{" "}
             <span className="mono">{task.batchId ? shortId(task.batchId) : "存量任务"}</span>
             {batch ? (
               <>
-                {" "}· 规则 <span className="mono">v{String(category?.activeRuleVersion ?? 0).padStart(2, "0")}</span>
+                {" "}
+                · 规则 <span className="mono">v{String(category?.activeRuleVersion ?? 0).padStart(2, "0")}</span>
               </>
             ) : null}
             {queue.length > 0 ? ` · 队列 ${queue.length} 条` : ""}
           </>
         }
-        actions={
+        backHref="/review"
+        backLabel="返回审核队列"
+        breadcrumb={[{ title: "人工审核", href: "/review" }, { title: task.name }]}
+        extra={
           <>
-            {batch ? (
-              <Link href={`/batches/${batch.id}`} className="btn btn-lg">
-                查看批次
-              </Link>
-            ) : null}
-            <Button icon="refresh" onClick={taskState.reload} loading={taskState.loading}>
+            {batch ? <Button href={`/batches/${batch.id}`}>查看批次</Button> : null}
+            <Button onClick={taskState.reload} loading={taskState.loading}>
               刷新
             </Button>
           </>
         }
       />
 
-      <section className="panel" style={{ padding: "10px 13px" }}>
-        <div className="row-between" style={{ gap: 12 }}>
-          <div className="row-wrap" style={{ gap: 10 }}>
-            <span className="badge warn">
-              <span className="dot" />
-              {batch?.status === "updating_rules" ? "规则更新中" : "审核锁定"}
-            </span>
+      <Card size="small">
+        <Flex justify="space-between" align="center" wrap gap={12}>
+          <Space wrap size={12}>
+            <Tag color="warning">{batch?.status === "updating_rules" ? "规则更新中" : "审核锁定"}</Tag>
             {batch ? (
               <>
-                <span className="mono strong" style={{ fontSize: 13 }}>
+                <span className="mono" style={{ fontSize: 14 }}>
                   {decided} / {totalReview}
                 </span>
-                <span className="muted" style={{ fontSize: 11 }}>
-                  已裁决 · 待审 {batch.progress.pendingReviewCount} · 通过 {batch.progress.reviewApprovedCount} · 拒绝{" "}
-                  {batch.progress.humanRejectedCount} · 通过率 {formatPercent(batch.progress.reviewApprovalRate)}
-                </span>
+                <Progress
+                  percent={totalReview === 0 ? 0 : Math.round((decided / totalReview) * 100)}
+                  size="small"
+                  style={{ width: 200 }}
+                  showInfo={false}
+                />
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  待审 {batch.progress.pendingReviewCount} · 通过 {batch.progress.reviewApprovedCount} · 拒绝{" "}
+                  {batch.progress.humanRejectedCount} · 通过率{" "}
+                  {formatPercent(batch.progress.reviewApprovalRate)}
+                </Typography.Text>
               </>
             ) : (
-              <span className="muted" style={{ fontSize: 11 }}>存量任务不在批次审核进度内</span>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                存量任务不在批次审核进度内
+              </Typography.Text>
             )}
-          </div>
-          <div className="row">
+          </Space>
+          <Space>
             {nextTask ? (
-              <Link href={`/review/${nextTask.id}`} className="btn">
-                跳过 · 下一条
-              </Link>
+              <Button href={`/review/${nextTask.id}`}>跳过 · 下一条</Button>
             ) : null}
-            <Button
-              variant={batch && batch.progress.pendingReviewCount === 0 ? "primary" : "default"}
-              disabled={!batch || batch.progress.pendingReviewCount > 0 || batch.status !== "reviewing"}
-              title={
-                !batch
-                  ? "存量任务没有批次"
-                  : batch.progress.pendingReviewCount > 0
-                    ? `还有 ${batch.progress.pendingReviewCount} 条未审核`
-                    : "提交整批并触发规则更新"
-              }
-              onClick={() => setSubmitConfirm(true)}
-            >
-              提交整批
-            </Button>
-          </div>
-        </div>
-      </section>
-
-      {batch && submitConfirm ? (
-        <section className="panel">
-          <div className="panel-head">
-            <h2>提交整批审核</h2>
-            <Button size="sm" variant="ghost" onClick={() => setSubmitConfirm(false)}>
-              取消
-            </Button>
-          </div>
-          <div className="row-between" style={{ padding: "10px 14px" }}>
-            <div
-              style={{
-                padding: "10px 12px",
-                border: "1px solid var(--warn-line)",
-                borderRadius: 4,
-                background: "var(--warn-soft)",
-                color: "var(--warn)",
-                fontSize: 12,
-              }}
-            >
-              提交将触发规则 Agent 更新否定规则。新版生效前 {category?.name ?? "该分类"} 保持锁定。
-            </div>
-            <div className="row">
-              <Button onClick={() => setSubmitConfirm(false)}>取消</Button>
-              <Button
-                variant="primary"
-                loading={submitBatch.pending}
-                onClick={() => {
-                  void submitBatch
-                    .run(batch.id)
-                    .then(() => {
-                      toast.success("已提交整批", "规则更新中，新版生效后自动解锁。");
-                      setSubmitConfirm(false);
-                      batchState.reload();
-                    })
-                    .catch((error: unknown) => toast.error("提交失败", describeError(error)));
-                }}
-              >
-                确认提交
+            <Tooltip title={submitTip}>
+              <Button type="primary" disabled={submitBlocked} onClick={confirmSubmitBatch}>
+                提交整批
               </Button>
-            </div>
-          </div>
-        </section>
-      ) : null}
+            </Tooltip>
+          </Space>
+        </Flex>
+      </Card>
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.12fr) minmax(0,.88fr)", gap: 14, minWidth: 0 }}>
-        <div className="stack-4" style={{ minWidth: 0 }}>
+      <div className="split-grid">
+        <Space orientation="vertical" size={16} style={{ width: "100%" }}>
           <Card
             title={task.name}
-            sub={
-              <>
-                <span className="mono">
-                  T-{shortId(task.id)} · 槽位 {task.batchSeq ?? "—"} · r{task.revision}
-                </span>{" "}
-                · 来源 {task.source === "generated" ? "生成" : "存量导入"}
-              </>
-            }
-            actions={<TaskStatusBadge status={task.status} />}
+            extra={<TaskStatusTag status={task.status} />}
           >
-            <div className="stack-2">
-              <div className="row-wrap" style={{ gap: 8 }}>
+            <Space orientation="vertical" size={8} style={{ width: "100%" }}>
+              <Space wrap size={6}>
                 <SourceTag source={task.source} />
-                {task.missedCheck ? <span className="badge warn">漏杀标记</span> : null}
+                {task.missedCheck ? <Tag color="warning">漏杀标记</Tag> : null}
                 {task.pendingMaterialCount > 0 ? (
-                  <span className="badge warn">待确认 {task.pendingMaterialCount} 个物料</span>
+                  <Tag color="warning">待确认 {task.pendingMaterialCount} 个物料</Tag>
                 ) : null}
-              </div>
-              <ol className="step-list">
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  <span className="mono">
+                    T-{shortId(task.id)} · 槽位 {task.batchSeq ?? "—"} · r{task.revision}
+                  </span>
+                </Typography.Text>
+              </Space>
+              <div>
                 {task.steps.map((step) => (
-                  <li key={step.seq} className="step-item">
-                    <span className="step-seq">{String(step.seq).padStart(2, "0")}</span>
-                    <div className="step-text">
+                  <Flex
+                    key={step.seq}
+                    gap={12}
+                    style={{
+                      width: "100%",
+                      borderBottom: "1px solid rgba(128,128,128,0.16)",
+                      padding: "8px 0",
+                    }}
+                  >
+                    <span className="mono" style={{ width: 24, color: "#1677ff", flex: "0 0 24px" }}>
+                      {String(step.seq).padStart(2, "0")}
+                    </span>
+                    <div style={{ flex: 1 }}>
                       <div>{step.text}</div>
-                      <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                         {step.materialRefIds
                           .map((refId) => task.materials.find((ref) => ref.refId === refId)?.inputName)
                           .filter(Boolean)
                           .join(" · ") || "—"}
-                      </div>
+                      </Typography.Text>
                     </div>
-                  </li>
+                  </Flex>
                 ))}
-              </ol>
-            </div>
+              </div>
+            </Space>
           </Card>
 
           <Card
             title="判定日志"
-            sub={
-              <>
-                末端过滤 · 判定版本{" "}
-                <span className="mono">{task.decisionLogs[0]?.judgeVersion ?? "judge-r12"}</span>
-              </>
-            }
-            bodyClassName="flush"
-            actions={
-              <Button size="sm" icon={showLogs ? "chevronDown" : "chevronRight"} onClick={() => setShowLogs(!showLogs)}>
-                {showLogs ? "收起依据" : "展开依据"}
-              </Button>
-            }
+            extra={`末端过滤 · 判定版本 ${task.decisionLogs[0]?.judgeVersion ?? "—"}`}
+            styles={{ body: { padding: 12 } }}
           >
             {task.decisionLogs.length === 0 ? (
-              <div className="empty-cell">没有判定日志（存量导入任务不经过过滤管线）</div>
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="没有判定日志（存量导入任务不经过过滤管线）"
+              />
             ) : (
-              <>
-                <div className="table-wrap">
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th>检查</th>
-                        <th>结论</th>
-                        <th>耗时</th>
-                        <th>证据</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {task.decisionLogs.map((log) => (
-                        <tr key={log.id}>
-                          <td>{CHECK_TYPE_LABELS[log.checkType]}</td>
-                          <td><OutcomeBadge outcome={log.outcome} /></td>
-                          <td><span className="mono">{log.latencyMs} ms</span></td>
-                          <td className="muted" style={{ fontSize: 11 }}>{log.evidence}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                {showLogs ? (
-                  <div style={{ padding: "10px 14px" }} className="stack-3">
-                    {task.decisionLogs.map((log) => (
-                      <DecisionLogCard key={`detail-${log.id}`} log={log} />
-                    ))}
-                  </div>
-                ) : null}
-              </>
+              <Space orientation="vertical" size={12} style={{ width: "100%" }}>
+                <Table<DecisionLog>
+                  rowKey="id"
+                  size="small"
+                  columns={decisionColumns}
+                  dataSource={task.decisionLogs}
+                  pagination={false}
+                />
+                <Space orientation="vertical" size={8} style={{ width: "100%" }}>
+                  {task.decisionLogs.map((log) => (
+                    <DecisionLogCard key={log.id} log={log} defaultOpen={false} />
+                  ))}
+                </Space>
+              </Space>
             )}
           </Card>
-        </div>
+        </Space>
 
-        <div className="stack-4" style={{ minWidth: 0 }}>
+        <Space orientation="vertical" size={16} style={{ width: "100%" }}>
           <Card
             title="物料核对"
-            sub="可用量与采购状态供审核参考"
-            bodyClassName="flush"
-            actions={
+            extra={
               pendingMaterials ? (
-                <span className="badge warn">待确认 {task.pendingMaterialCount}</span>
+                <Tag color="warning">待确认 {task.pendingMaterialCount}</Tag>
               ) : (
-                <span className="badge success">已核对</span>
+                <Tag color="success">已核对</Tag>
               )
             }
+            styles={{ body: { padding: 12 } }}
           >
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>提交名称</th>
-                    <th>采购状态</th>
-                    <th className="col-num">可用量</th>
-                    <th>解析</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {task.materials.map((ref) => (
-                    <tr key={ref.refId}>
-                      <td>{ref.inputName}</td>
-                      <td>
-                        {ref.material ? (
-                          <PurchaseStatusBadge status={ref.material.purchaseStatus} />
-                        ) : (
-                          <span className="badge warn">待确认</span>
-                        )}
-                      </td>
-                      <td className="col-num">
-                        <span className="mono">{ref.material ? ref.material.availableQuantity : "—"}</span>
-                      </td>
-                      <td>
-                        <ResolutionBadge resolution={ref.resolution} />
-                      </td>
-                    </tr>
-                  ))}
-                  {task.materials.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="empty-cell">任务没有声明物料</td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </div>
+            <MaterialRefList
+              refs={task.materials}
+              canConfirm
+              onConfirm={(ref) => setConfirmTarget(ref)}
+            />
             {pendingRefs.length > 0 ? (
-              <div style={{ padding: "10px 13px" }} className="stack-3">
+              <Space orientation="vertical" size={8} style={{ width: "100%", marginTop: 12 }}>
                 {pendingRefs.map((ref) => {
                   const candidate = ref.candidates[0];
                   return (
-                    <div key={ref.refId} className="stack-2">
-                      <span className="muted" style={{ fontSize: 11 }}>
-                        疑似同物 · 候选规范名「{candidate?.name ?? "无候选"}」
-                      </span>
-                      {candidate ? (
-                        <div className="row-wrap">
-                          <span className="badge warn">
-                            <span className="mono">{formatScore(candidate.score)}</span> 相似度
-                          </span>
-                          <span className="muted" style={{ fontSize: 11 }}>
-                            <span className="mono">{candidate.materialId.slice(0, 8)}</span> · 可用{" "}
-                            {candidate.availableQuantity}
-                          </span>
-                        </div>
-                      ) : null}
-                      <div className="row-wrap">
-                        <Button
-                          size="sm"
-                          disabled={!candidate}
-                          onClick={() => {
-                            setConfirmMode("existing");
-                            setConfirmTarget(ref);
-                          }}
-                        >
-                          匹配已有物料
+                    <Alert
+                      key={ref.refId}
+                      type="warning"
+                      showIcon
+                      title={`疑似同物：${ref.inputName}`}
+                      description={
+                        candidate
+                          ? `候选规范名「${candidate.name}」 · 相似度 ${formatScore(
+                              candidate.score,
+                            )} · 可用 ${candidate.availableQuantity}`
+                          : "没有候选，只能确认为新物料。"
+                      }
+                      action={
+                        <Button size="small" type="primary" onClick={() => setConfirmTarget(ref)}>
+                          确认
                         </Button>
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            setConfirmMode("new");
-                            setConfirmTarget(ref);
-                          }}
-                        >
-                          确认新物料
-                        </Button>
-                      </div>
-                    </div>
+                      }
+                    />
                   );
                 })}
-              </div>
+              </Space>
             ) : null}
           </Card>
 
-          <Card title="本条裁决" sub="裁决保存后任务立即入库">
-            <div className="stack-3">
+          <Card title="本条裁决" extra="裁决保存后任务立即入库">
+            <Space orientation="vertical" size={12} style={{ width: "100%" }}>
               {pendingMaterials ? (
-                <Notice tone="warn" title="还有待确认的新物料">
-                  先在上方物料核对里确认，否则无法通过。
-                </Notice>
+                <Alert type="warning" showIcon title="还有待确认的新物料，先在上方物料核对里确认，否则无法通过。" />
               ) : null}
-
-              <div className="row-wrap">
+              <Space wrap>
                 <Button
-                  variant="primary"
-                  icon="check"
+                  type="primary"
+                  icon={<CheckOutlined />}
                   loading={decide.pending}
                   disabled={pendingMaterials}
                   onClick={() => void approve()}
                 >
                   通过
                 </Button>
-                <Button icon="edit" disabled={decide.pending} onClick={() => setEditOpen(true)}>
+                <Button icon={<EditOutlined />} disabled={decide.pending} onClick={() => setEditOpen(true)}>
                   编辑后通过
                 </Button>
-                <Button variant="danger-ghost" icon="x" disabled={decide.pending} onClick={() => setRejectOpen(true)}>
+                <Button danger icon={<CloseOutlined />} disabled={decide.pending} onClick={() => setRejectOpen(true)}>
                   拒绝
                 </Button>
-              </div>
-              {pendingMaterials ? (
-                <span className="muted" style={{ fontSize: 11 }}>通过前须核对待确认物料。</span>
-              ) : (
-                <span className="muted" style={{ fontSize: 11 }}>
-                  快捷键：<code>A</code> 通过 · <code>E</code> 编辑后通过 · <code>R</code> 拒绝
-                </span>
-              )}
-
+              </Space>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                快捷键：<Tag className="mono">A</Tag> 通过 · <Tag className="mono">E</Tag> 编辑后通过 ·{" "}
+                <Tag className="mono">R</Tag> 拒绝
+              </Typography.Text>
               {nextTask ? (
-                <div className="row-between" style={{ borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-                  <span className="muted truncate" style={{ fontSize: 11 }}>下一条：{nextTask.name}</span>
-                  <Link href={`/review/${nextTask.id}`} className="btn btn-sm">跳过</Link>
-                </div>
+                <Flex justify="space-between" align="center">
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    下一条：{nextTask.name}
+                  </Typography.Text>
+                  <Button size="small" href={`/review/${nextTask.id}`}>
+                    跳过 <ArrowRightOutlined />
+                  </Button>
+                </Flex>
               ) : null}
-            </div>
+            </Space>
           </Card>
 
           <Card title="复核上下文">
-            <div className="kv" style={{ gridTemplateColumns: "86px minmax(0,1fr)" }}>
-              <dt>分类</dt>
-              <dd>{category ? <Link href={`/categories/${category.id}`}>{category.name}</Link> : shortId(task.categoryId)}</dd>
-              <dt>批次</dt>
-              <dd>{task.batchId ? <Link href={`/batches/${task.batchId}`} className="mono">{shortId(task.batchId)}</Link> : "—"}</dd>
-              <dt>本批待审</dt>
-              <dd className="mono">{batch ? batch.progress.pendingReviewCount : "—"}</dd>
-              <dt>本批通过率</dt>
-              <dd className="mono">{batch ? formatPercent(batch.progress.reviewApprovalRate) : "—"}</dd>
-              <dt>任务 ID</dt>
-              <dd className="mono" style={{ fontSize: 10 }}>{task.id}</dd>
-            </div>
+            <Descriptions column={1} size="small">
+              <Descriptions.Item label="分类">
+                {category ? <Link href={`/categories/${category.id}`}>{category.name}</Link> : shortId(task.categoryId)}
+              </Descriptions.Item>
+              <Descriptions.Item label="批次">
+                {task.batchId ? (
+                  <Link href={`/batches/${task.batchId}`} className="mono">
+                    {shortId(task.batchId)}
+                  </Link>
+                ) : (
+                  "—"
+                )}
+              </Descriptions.Item>
+              <Descriptions.Item label="本批待审">
+                <span className="mono">{batch ? batch.progress.pendingReviewCount : "—"}</span>
+              </Descriptions.Item>
+              <Descriptions.Item label="本批通过率">
+                <span className="mono">{batch ? formatPercent(batch.progress.reviewApprovalRate) : "—"}</span>
+              </Descriptions.Item>
+              <Descriptions.Item label="任务 ID">
+                <span className="mono" style={{ fontSize: 12 }}>
+                  {task.id}
+                </span>
+              </Descriptions.Item>
+            </Descriptions>
           </Card>
 
           {queue.length === 0 && !queueState.loading ? (
-            <Notice tone="success" title="审核队列已清空">
-              所有已开放批次的任务都裁决完了。
-              {batch ? (
-                <>
-                  {" "}
-                  可以<Link href={`/batches/${batch.id}`}> 提交批次</Link>触发规则更新。
-                </>
-              ) : null}
-            </Notice>
+            <Alert
+              type="success"
+              showIcon
+              title="审核队列已清空"
+              description={
+                batch
+                  ? "所有已开放批次的任务都裁决完了，可以去批次详情提交整批。"
+                  : "所有已开放批次的任务都裁决完了。"
+              }
+              action={
+                batch ? (
+                  <Button size="small" href={`/batches/${batch.id}`}>
+                    提交批次
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : null}
-        </div>
+        </Space>
       </div>
 
-      <RejectDialog
+      <RejectModal
         open={rejectOpen}
         onClose={() => setRejectOpen(false)}
         pending={decide.pending}
@@ -915,9 +862,7 @@ function ReviewDetail({ taskId }: { taskId: string }) {
               setRejectOpen(false);
               goNext("已拒绝，原因已保存");
             })
-            .catch((error: unknown) => {
-              toast.error("拒绝失败", describeError(error));
-            });
+            .catch((error: unknown) => message.error(describeError(error)));
         }}
       />
 
@@ -951,10 +896,10 @@ function ReviewDetail({ taskId }: { taskId: string }) {
                 if (Array.isArray(details)) {
                   setUnconfirmed(details as UnconfirmedMaterialDetail[]);
                 }
-                toast.error("需要确认新物料", "在抽屉顶部选择已有物料或确认为新物料后再保存。");
+                message.error("需要确认新物料，在抽屉顶部选择已有物料或确认为新物料后再保存");
                 return;
               }
-              toast.error("保存失败", describeError(error));
+              message.error(describeError(error));
             });
         }}
       />
@@ -962,7 +907,6 @@ function ReviewDetail({ taskId }: { taskId: string }) {
       <MaterialConfirmDialog
         open={Boolean(confirmTarget)}
         refItem={confirmTarget}
-        initialMode={confirmMode}
         onClose={() => setConfirmTarget(null)}
         pending={confirmMaterial.pending}
         error={confirmMaterial.error}
@@ -971,19 +915,19 @@ function ReviewDetail({ taskId }: { taskId: string }) {
           void confirmMaterial
             .run({ refId: confirmTarget.refId, choice })
             .then((updated) => {
-              toast.success("物料已确认", confirmTarget.inputName);
+              message.success(`物料「${confirmTarget.inputName}」已确认`);
               setConfirmTarget(null);
               taskState.setData(updated);
             })
             .catch((error: unknown) => {
-              toast.error("确认失败", describeError(error));
+              message.error(describeError(error));
               if (error instanceof ApiError && error.code === "STALE_REVISION") {
                 taskState.reload();
               }
             });
         }}
       />
-    </div>
+    </PageStack>
   );
 }
 

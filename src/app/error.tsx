@@ -1,6 +1,7 @@
 "use client";
 
-import { Button } from "@/components/ui/Button";
+import { ReloadOutlined } from "@ant-design/icons";
+import { Button, Result, Typography } from "antd";
 import { describeError, errorCode, errorRequestId } from "@/lib/client/errors";
 
 export default function GlobalError({
@@ -11,25 +12,26 @@ export default function GlobalError({
   reset: () => void;
 }) {
   return (
-    <div className="error-page">
-      <div className="error-card stack-4">
-        <div>
-          <h1 className="text-lg">页面出错了</h1>
-          <p className="muted text-xs" style={{ marginTop: 6 }}>
-            {describeError(error)}
-          </p>
-          <p className="state-meta">
-            {errorCode(error)}
-            {errorRequestId(error) ? ` · ${errorRequestId(error)}` : ""}
-            {error.digest ? ` · ${error.digest}` : ""}
-          </p>
-        </div>
-        <div className="row-end">
-          <Button variant="primary" icon="refresh" onClick={reset}>
+    <div style={{ display: "grid", placeItems: "center", minHeight: "100vh", padding: 24 }}>
+      <Result
+        status="500"
+        title="页面出错了"
+        subTitle={
+          <>
+            <div>{describeError(error)}</div>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {errorCode(error)}
+              {errorRequestId(error) ? ` · ${errorRequestId(error)}` : ""}
+              {error.digest ? ` · ${error.digest}` : ""}
+            </Typography.Text>
+          </>
+        }
+        extra={
+          <Button type="primary" icon={<ReloadOutlined />} onClick={reset}>
             重试
           </Button>
-        </div>
-      </div>
+        }
+      />
     </div>
   );
 }

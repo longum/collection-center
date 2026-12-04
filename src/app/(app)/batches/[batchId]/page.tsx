@@ -1,34 +1,47 @@
 "use client";
 
+import { CheckOutlined, ReloadOutlined, RightOutlined } from "@ant-design/icons";
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Descriptions,
+  Empty,
+  Flex,
+  Progress,
+  Space,
+  Table,
+  Tag,
+  Timeline,
+  Tooltip,
+  Typography,
+} from "antd";
+import type { ColumnsType } from "antd/es/table";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { BatchFunnel } from "@/components/domain/BatchFunnel";
 import { RequireRole } from "@/components/layout/RequireRole";
-import { BatchStatusBadge, TaskStatusBadge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { Card, Notice, PageHeader } from "@/components/ui/Card";
-import { DataTable, type Column } from "@/components/ui/DataTable";
-import { ConfirmDialog } from "@/components/ui/Overlay";
-import { ErrorState, LoadingState, PollIndicator } from "@/components/ui/States";
-import { useToast } from "@/components/ui/Toast";
+import { LoadError, PageLoading } from "@/components/ui/AsyncState";
+import { PageHeader, PageStack } from "@/components/ui/Page";
+import { BatchStatusTag, EnabledTag, TaskStatusTag } from "@/components/ui/Status";
 import { api } from "@/lib/client/api";
 import { describeError } from "@/lib/client/errors";
 import { useAsync, useDocumentTitle, useMutation, usePolling } from "@/lib/client/hooks";
-import { formatDateTime, formatDuration, formatNumber, formatPercent, shortId } from "@/lib/client/labels";
+import {
+  formatDateTime,
+  formatDuration,
+  formatNumber,
+  formatPercent,
+  shortId,
+} from "@/lib/client/labels";
 import type { Batch, TaskSummary } from "@/lib/client/types";
 
 const ACTIVE_STATUSES = new Set(["generating", "updating_rules"]);
 
-interface TimelineEvent {
-  at: string;
-  label: string;
-  tone?: "warn" | "success" | "info";
-}
-
 function BatchDetail({ batchId }: { batchId: string }) {
-  const toast = useToast();
-  const [submitOpen, setSubmitOpen] = useState(false);
+  const { message, modal } = App.useApp();
 
   const fetcher = useCallback((signal: AbortSignal) => api.batches.get(batchId, signal), [batchId]);
 
@@ -73,17 +86,17 @@ function BatchDetail({ batchId }: { batchId: string }) {
   const retry = useMutation(async () => api.batches.retry(batchId));
   const submit = useMutation(async () => api.batches.submit(batchId));
 
-  const taskColumns: Column<TaskSummary>[] = [
+  const taskColumns: ColumnsType<TaskSummary> = [
     {
-      key: "seq",
-      header: "槽位",
-      width: "70px",
-      render: (task) => <span className="mono">{task.batchSeq ?? "—"}</span>,
+      title: "槽位",
+      dataIndex: "batchSeq",
+      width: 70,
+      render: (value: number | null) => <span className="mono">{value ?? "—"}</span>,
     },
     {
-      key: "name",
-      header: "任务",
-      render: (task) => {
+      title: "任务",
+      dataIndex: "name",
+      render: (_, task) => {
         const href =
           task.status === "pending_review"
             ? `/review/${task.id}`
@@ -96,11 +109,9 @@ function BatchDetail({ batchId }: { batchId: string }) {
               }/${task.id}`;
         return (
           <div>
-            <Link href={href} className="cell-primary">
-              {task.name}
-            </Link>
+            <Link href={href}>{task.name}</Link>
             {task.negativeReason ? (
-              <div className="cell-sub truncate" style={{ maxWidth: 360 }}>
+              <div style={{ color: "rgba(128,128,128,1)", fontSize: 12, maxWidth: 380 }}>
                 否定原因：{task.negativeReason}
               </div>
             ) : null}
@@ -109,31 +120,29 @@ function BatchDetail({ batchId }: { batchId: string }) {
       },
     },
     {
-      key: "status",
-      header: "状态",
-      render: (task) => <TaskStatusBadge status={task.status} />,
+      title: "状态",
+      dataIndex: "status",
+      width: 110,
+      render: (status: TaskSummary["status"]) => <TaskStatusTag status={status} />,
     },
     {
-      key: "pending",
-      header: "待确认物料",
+      title: "待确认物料",
+      dataIndex: "pendingMaterialCount",
+      width: 120,
       align: "right",
-      render: (task) =>
-        task.pendingMaterialCount > 0 ? (
-          <span className="badge warn">{task.pendingMaterialCount}</span>
-        ) : (
-          <span className="muted-2">—</span>
-        ),
+      render: (value: number) => (value > 0 ? <Tag color="warning">{value}</Tag> : "—"),
     },
     {
-      key: "discard",
-      header: "舍弃类型",
-      render: (task) =>
-        task.discardCheck ? (
-          <span className="tag">
-            {task.discardCheck === "duplicate" ? "查重命中" : "否定原因命中"}
-          </span>
+      title: "舍弃类型",
+      dataIndex: "discardCheck",
+      width: 120,
+      render: (value: TaskSummary["discardCheck"]) =>
+        value ? (
+          <Tag color={value === "duplicate" ? "blue" : "orange"}>
+            {value === "duplicate" ? "查重命中" : "否定原因命中"}
+          </Tag>
         ) : (
-          <span className="muted-2">—</span>
+          "—"
         ),
     },
   ];
@@ -148,80 +157,131 @@ function BatchDetail({ batchId }: { batchId: string }) {
     return null;
   }, [batch, pendingCount]);
 
-  if (polling.loading && !batch) return <LoadingState label="正在加载批次…" />;
-  if (polling.error && !batch) return <ErrorState error={polling.error} onRetry={polling.refresh} />;
+  if (polling.loading && !batch) return <PageLoading label="正在加载批次…" />;
+  if (polling.error && !batch) return <LoadError error={polling.error} onRetry={polling.refresh} />;
   if (!batch) return null;
 
-  const events: TimelineEvent[] = [
-    { at: batch.createdAt, label: `规则快照与分类配置已固定` },
-    ...(batch.startedAt ? [{ at: batch.startedAt, label: "开始生成任务" }] : []),
-    ...(batch.reviewReadyAt ? [{ at: batch.reviewReadyAt, label: `开放人工审核 · ${formatNumber(batch.progress.filterPassedCount)} 条过滤通过` }] : []),
-    ...(batch.submittedAt ? [{ at: batch.submittedAt, label: "整批提交 · 触发规则 Agent", tone: "info" as const }] : []),
-    ...(batch.completedAt ? [{ at: batch.completedAt, label: "规则版本发布并生效 · 分类已解锁", tone: "success" as const }] : []),
-    ...(batch.error
-      ? [{ at: batch.updatedAt, label: `批次失败 ${batch.error.code}${batch.error.failedItemSeq != null ? ` · 槽位 ${batch.error.failedItemSeq}` : ""}`, tone: "warn" as const }]
-      : []),
-  ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+  const confirmSubmit = () => {
+    if (submitBlockedReason) {
+      message.warning(submitBlockedReason);
+      return;
+    }
+    modal.confirm({
+      title: "提交批次？",
+      content:
+        "本批已全部裁决。提交后会触发规则 Agent，用本批被拒任务的否定原因更新否定规则。提交后分类保持锁定，直到新规则版本发布并生效。",
+      okText: "确认提交",
+      cancelText: "取消",
+      onOk: async () => {
+        try {
+          await submit.run();
+          message.success("已提交批次，规则 Agent 开始更新否定规则");
+          polling.refresh();
+        } catch (error) {
+          message.error(describeError(error));
+        }
+      },
+    });
+  };
 
-  const total = Math.max(batch.requestedCount, 1);
+  const confirmRetry = () => {
+    modal.confirm({
+      title: "重试这个批次？",
+      content: "会从已提交的检查点继续运行，未生成的槽位会继续推进。",
+      okText: "重试",
+      cancelText: "取消",
+      onOk: async () => {
+        try {
+          await retry.run();
+          message.success("已重试，批次回到运行状态");
+          polling.refresh();
+        } catch (error) {
+          message.error(describeError(error));
+        }
+      },
+    });
+  };
+
+  const events = [
+    { at: batch.createdAt, label: "规则快照与分类配置已固定", color: "blue" },
+    ...(batch.startedAt ? [{ at: batch.startedAt, label: "开始生成任务", color: "blue" }] : []),
+    ...(batch.reviewReadyAt
+      ? [
+          {
+            at: batch.reviewReadyAt,
+            label: `开放人工审核 · ${formatNumber(batch.progress.filterPassedCount)} 条过滤通过`,
+            color: "orange",
+          },
+        ]
+      : []),
+    ...(batch.submittedAt
+      ? [{ at: batch.submittedAt, label: "整批提交 · 触发规则 Agent", color: "purple" }]
+      : []),
+    ...(batch.completedAt
+      ? [{ at: batch.completedAt, label: "规则版本发布并生效 · 分类已解锁", color: "green" }]
+      : []),
+    ...(batch.error
+      ? [
+          {
+            at: batch.updatedAt,
+            label: `批次失败 ${batch.error.code}${
+              batch.error.failedItemSeq != null ? ` · 槽位 ${batch.error.failedItemSeq}` : ""
+            }`,
+            color: "red",
+          },
+        ]
+      : []),
+  ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+
+  const decided = batch.progress.reviewApprovedCount + batch.progress.humanRejectedCount;
+  const totalReview = decided + batch.progress.pendingReviewCount;
   const segments = [
-    { label: "已通过", value: batch.progress.reviewApprovedCount, color: "var(--success)" },
-    { label: "待审", value: batch.progress.pendingReviewCount, color: "var(--warn)" },
-    { label: "机器舍弃", value: batch.progress.machineDiscardedCount, color: "var(--muted)" },
-    { label: "人工拒绝", value: batch.progress.humanRejectedCount, color: "var(--danger)" },
-    { label: "无效", value: batch.progress.invalidCount, color: "var(--panel-3)" },
+    { label: "已通过", value: batch.progress.reviewApprovedCount, color: "#52c41a" },
+    { label: "待审", value: batch.progress.pendingReviewCount, color: "#faad14" },
+    { label: "机器舍弃", value: batch.progress.machineDiscardedCount, color: "#8c8c8c" },
+    { label: "人工拒绝", value: batch.progress.humanRejectedCount, color: "#ff4d4f" },
+    { label: "无效", value: batch.progress.invalidCount, color: "#d9d9d9" },
   ];
 
   return (
-    <div className="stack-4">
+    <PageStack>
       <PageHeader
-        eyebrow="生产 / 批次监控"
-        title="任务生成"
-        description={`${category?.name ?? shortId(batch.categoryId)} · ${shortId(batch.id)} · 从检查点查看生成进度、末端过滤和人审分流。`}
-        breadcrumb={[{ label: "任务生成", href: "/batches" }, { label: shortId(batch.id) }]}
-        actions={
+        title="批次详情"
+        description={
           <>
-            <PollIndicator
-              paused={polling.paused}
-              stopped={polling.stopped}
-              lastUpdatedAt={polling.lastUpdatedAt}
-            />
-            <Button icon="refresh" onClick={polling.refresh} loading={polling.refreshing}>
+            {category?.name ?? shortId(batch.categoryId)} · <span className="mono">{shortId(batch.id)}</span> ·
+            从检查点查看生成进度、末端过滤和人审分流。
+          </>
+        }
+        backHref="/batches"
+        backLabel="返回批次列表"
+        breadcrumb={[{ title: "任务生成", href: "/batches" }, { title: shortId(batch.id) }]}
+        extra={
+          <>
+            {polling.paused ? <Tag color="warning">页面隐藏，轮询暂停</Tag> : null}
+            {polling.stopped ? <Tag color="error">轮询已停止</Tag> : null}
+            {active ? <Tag color="processing">每 2 秒自动刷新</Tag> : null}
+            <Button icon={<ReloadOutlined />} onClick={polling.refresh} loading={polling.refreshing}>
               刷新
             </Button>
             {batch.status === "generation_failed" || batch.status === "rules_failed" ? (
-              <Button
-                variant="primary"
-                icon="refresh"
-                loading={retry.pending}
-                onClick={() => {
-                  void retry
-                    .run()
-                    .then(() => {
-                      toast.success("已重试", "批次回到运行状态，进度继续刷新。");
-                      polling.refresh();
-                    })
-                    .catch((error: unknown) => toast.error("重试失败", describeError(error)));
-                }}
-              >
+              <Button type="primary" onClick={confirmRetry} loading={retry.pending}>
                 重试
               </Button>
             ) : null}
             {batch.status === "reviewing" ? (
               <>
-                <Link href={`/review?batchId=${batch.id}`} className="btn btn-lg">
-                  去审核
-                </Link>
-                <Button
-                  variant="primary"
-                  icon="check"
-                  size="lg"
-                  disabled={pendingCount > 0}
-                  title={pendingCount > 0 ? `还有 ${pendingCount} 条未审核` : "提交整批并触发规则更新"}
-                  onClick={() => setSubmitOpen(true)}
-                >
-                  提交批次
-                </Button>
+                <Button href={`/review?batchId=${batch.id}`}>去审核</Button>
+                <Tooltip title={pendingCount > 0 ? `还有 ${pendingCount} 条未审核` : "提交整批并触发规则更新"}>
+                  <Button
+                    type="primary"
+                    icon={<CheckOutlined />}
+                    disabled={pendingCount > 0}
+                    onClick={confirmSubmit}
+                  >
+                    提交批次
+                  </Button>
+                </Tooltip>
               </>
             ) : null}
           </>
@@ -229,244 +289,252 @@ function BatchDetail({ batchId }: { batchId: string }) {
       />
 
       {polling.error ? (
-        <Notice tone="danger" title="刷新失败">
-          {describeError(polling.error)}
-          {polling.stopped ? "（已停止轮询，请手动刷新或重新登录）" : "（按 2/4/8/16 秒退避重试）"}
-        </Notice>
+        <Alert
+          type="error"
+          showIcon
+          title="刷新失败"
+          description={`${describeError(polling.error)}${
+            polling.stopped ? "（已停止轮询，请手动刷新或重新登录）" : "（按 2/4/8/16 秒退避重试）"
+          }`}
+        />
       ) : null}
 
       <Card
         title={
-          <span>
-            <span className="mono">{shortId(batch.id)}</span>{" "}
-            <span style={{ fontSize: 13, fontWeight: 600 }}>{category?.name ?? shortId(batch.categoryId)}</span>
-          </span>
+          <Space size={8}>
+            <span className="mono">{shortId(batch.id)}</span>
+            <span>{category?.name ?? shortId(batch.categoryId)}</span>
+            <BatchStatusTag status={batch.status} />
+          </Space>
         }
-        sub={
-          <span>
+        extra={
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             规则快照{" "}
-            <span className="mono" title={batch.ruleVersionId ?? undefined}>
-              {category ? `v${String(category.activeRuleVersion).padStart(2, "0")}` : batch.ruleVersionId ? shortId(batch.ruleVersionId) : "—"}
+            <span className="mono">
+              {category
+                ? `v${String(category.activeRuleVersion).padStart(2, "0")}`
+                : batch.ruleVersionId
+                  ? shortId(batch.ruleVersionId)
+                  : "—"}
             </span>{" "}
-            · 创建于{" "}
-            <span className="mono">{formatDateTime(batch.createdAt)}</span>
-          </span>
+            · 创建于 {formatDateTime(batch.createdAt)}
+          </Typography.Text>
         }
-        actions={<BatchStatusBadge status={batch.status} />}
       >
-        <div className="stack-3">
+        <Space orientation="vertical" size={12} style={{ width: "100%" }}>
           {batch.status === "generation_failed" || batch.status === "rules_failed" ? (
-            <div className="row-between">
-              <div
-                style={{
-                  padding: "10px 12px",
-                  border: "1px solid var(--warn-line)",
-                  borderRadius: 4,
-                  background: "var(--warn-soft)",
-                  color: "var(--warn)",
-                  fontSize: 12,
-                  lineHeight: 1.55,
-                }}
-              >
-                批次失败 {batch.error?.code}
-                {batch.error?.failedItemSeq != null ? ` · 槽位 ${batch.error.failedItemSeq}` : ""}。
-                {batch.error?.retryable ? " 可从已提交检查点继续重试。" : " 该故障不可重试。"}
-              </div>
-              <Button
-                variant="primary"
-                icon="refresh"
-                loading={retry.pending}
-                onClick={() => {
-                  void retry
-                    .run()
-                    .then(() => {
-                      toast.success("已重试", "批次回到运行状态。");
-                      polling.refresh();
-                    })
-                    .catch((error: unknown) => toast.error("重试失败", describeError(error)));
-                }}
-              >
-                重试失败批次
-              </Button>
-            </div>
+            <Alert
+              type="error"
+              showIcon
+              title={`批次失败 ${batch.error?.code ?? ""}`}
+              description={`${batch.error?.failedItemSeq != null ? `槽位 ${batch.error.failedItemSeq} · ` : ""}${
+                batch.error?.retryable ? "可从已提交检查点继续重试。" : "该故障不可重试。"
+              }`}
+              action={
+                batch.error?.retryable ? (
+                  <Button size="small" onClick={confirmRetry} loading={retry.pending}>
+                    重试失败批次
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : null}
 
           {batch.status === "reviewing" ? (
-            <div className="row-between">
-              <div
-                style={{
-                  padding: "10px 12px",
-                  border: "1px solid var(--warn-line)",
-                  borderRadius: 4,
-                  background: "var(--warn-soft)",
-                  color: "var(--warn)",
-                  fontSize: 12,
-                  lineHeight: 1.55,
-                }}
-              >
-                批次审完并提交后更新规则。新版生效后自动解锁。
-              </div>
-              <Link href={`/review?batchId=${batch.id}`} className="btn btn-lg btn-primary">
-                继续审核 →
-              </Link>
-            </div>
+            <Alert
+              type="warning"
+              showIcon
+              title="批次审完并提交后更新规则，新版生效后自动解锁。"
+              action={
+                <Button size="small" href={`/review?batchId=${batch.id}`}>
+                  继续审核 <RightOutlined />
+                </Button>
+              }
+            />
           ) : null}
 
           {batch.status === "updating_rules" ? (
-            <Notice tone="info" title="规则更新中">
-              提交已触发规则 Agent。规则发布并生效后分类自动解锁，下一批使用新版规则。
-            </Notice>
+            <Alert
+              type="info"
+              showIcon
+              title="规则更新中"
+              description="提交已触发规则 Agent。规则发布并生效后分类自动解锁，下一批使用新版规则。"
+            />
           ) : null}
 
           {batch.status === "completed" ? (
-            <Notice tone="success" title="批次已完成">
-              新规则版本已发布并生效，分类已解锁。
-              {batch.resultingRuleVersionId ? (
-                <>
-                  {" "}
-                  <Link href={`/categories/${batch.categoryId}`}>查看规则版本差异</Link>
-                </>
-              ) : null}
-            </Notice>
+            <Alert
+              type="success"
+              showIcon
+              title="批次已完成"
+              description="新规则版本已发布并生效，分类已解锁。"
+              action={
+                batch.resultingRuleVersionId ? (
+                  <Button size="small" href={`/categories/${batch.categoryId}`}>
+                    查看规则差异
+                  </Button>
+                ) : undefined
+              }
+            />
           ) : null}
 
-          <div className="row-wrap" style={{ gap: 8 }}>
-            <span className="muted" style={{ fontSize: 11 }}>聚合进度</span>
-            <span className="grow" />
-            {segments.map((segment) => (
-              <span key={segment.label} className="row" style={{ gap: 4, fontSize: 10, color: "var(--muted)" }}>
-                <span style={{ width: 7, height: 7, borderRadius: 2, background: segment.color }} />
-                {segment.label} {formatNumber(segment.value)}
-              </span>
-            ))}
+          <div>
+            <Flex justify="space-between" style={{ marginBottom: 4 }}>
+              <Typography.Text type="secondary">
+                审核进度 {formatNumber(decided)} / {formatNumber(totalReview)}
+              </Typography.Text>
+              <Typography.Text type="secondary">
+                通过率 {formatPercent(batch.progress.reviewApprovalRate)}
+              </Typography.Text>
+            </Flex>
+            <Progress
+              percent={totalReview === 0 ? 0 : Math.round((decided / totalReview) * 100)}
+              strokeColor={{ from: "#1677ff", to: "#52c41a" }}
+            />
+            <Space wrap size={12} style={{ marginTop: 4 }}>
+              {segments.map((segment) => (
+                <Space key={segment.label} size={4}>
+                  <span
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 2,
+                      background: segment.color,
+                      display: "inline-block",
+                    }}
+                  />
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {segment.label} {formatNumber(segment.value)}
+                  </Typography.Text>
+                </Space>
+              ))}
+            </Space>
           </div>
-          <div style={{ display: "flex", height: 10, borderRadius: 2, overflow: "hidden", background: "var(--panel-2)" }}>
-            {segments.map((segment) => (
-              <div
-                key={segment.label}
-                title={`${segment.label} ${segment.value}`}
-                style={{ width: `${Math.min(100, (segment.value / total) * 100)}%`, background: segment.color }}
-              />
-            ))}
-          </div>
-        </div>
+        </Space>
       </Card>
 
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 302px", gap: 14, minWidth: 0 }}>
-        <div className="stack-4" style={{ minWidth: 0 }}>
-          <Card title="批次漏斗" bodyClassName="tight">
+      <div className="split-grid">
+        <Space orientation="vertical" size={16} style={{ width: "100%" }}>
+          <Card title="批次漏斗">
             <BatchFunnel progress={batch.progress} requestedCount={batch.requestedCount} />
           </Card>
 
           <Card
             title="批次任务"
-            sub={
-              batch.status === "generating"
-                ? "生成中，任务在槽位过滤完成后才会出现"
-                : `共 ${tasksState.data?.length ?? 0} 条 · 点任务查看详情或裁决`
-            }
-            bodyClassName="flush"
-            actions={
-              <Button size="sm" icon="refresh" onClick={tasksState.reload} loading={tasksState.loading}>
+            extra={
+              <Button size="small" onClick={tasksState.reload} loading={tasksState.loading}>
                 刷新任务
               </Button>
             }
+            styles={{ body: { padding: 0 } }}
           >
+            <div style={{ padding: "0 16px 8px" }}>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {batch.status === "generating"
+                  ? "生成中，任务在槽位过滤完成后才会出现。"
+                  : `共 ${tasksState.data?.length ?? 0} 条 · 点任务查看详情或裁决。`}
+              </Typography.Text>
+            </div>
             {batch.status === "generating" ? (
-              <div className="empty-cell">生成中…开放审核后这里会列出本批全部任务。</div>
+              <div style={{ padding: 16 }}>
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="开放审核后这里会列出本批全部任务"
+                />
+              </div>
             ) : (
-              <DataTable
+              <Table<TaskSummary>
+                rowKey="id"
+                size="small"
                 columns={taskColumns}
-                rows={tasksState.data ?? []}
-                rowKey={(task) => task.id}
+                dataSource={tasksState.data ?? []}
                 loading={tasksState.loading}
-                error={tasksState.error}
-                onRetry={tasksState.reload}
-                dense
-                empty={<div className="empty-cell">这个批次没有任务</div>}
+                pagination={{ pageSize: 10, showSizeChanger: false }}
+                locale={{
+                  emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这个批次没有任务" />,
+                }}
               />
             )}
           </Card>
-        </div>
+        </Space>
 
-        <div className="stack-4" style={{ minWidth: 0 }}>
-          <Card title="处理记录" sub="由批次时间戳与错误信息生成">
-            <div className="stack-2">
-              {events.length === 0 ? (
-                <span className="muted" style={{ fontSize: 11 }}>暂无处理记录</span>
-              ) : (
-                events.map((event) => (
-                  <div
-                    key={`${event.at}-${event.label}`}
-                    className="row"
-                    style={{ alignItems: "flex-start", gap: 8, padding: "7px 0", borderBottom: "1px solid var(--line)" }}
-                  >
-                    <span className="mono muted" style={{ fontSize: 10, whiteSpace: "nowrap" }}>
-                      {formatDateTime(event.at).slice(11, 19)}
-                    </span>
-                    <span style={{ fontSize: 11 }}>{event.label}</span>
-                  </div>
-                ))
-              )}
-            </div>
+        <Space orientation="vertical" size={16} style={{ width: "100%" }}>
+          <Card title="处理记录" extra="由批次时间戳与错误信息生成">
+            {events.length === 0 ? (
+              <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无处理记录" />
+            ) : (
+              <Timeline
+                items={events.map((event) => ({
+                  color: event.color,
+                  content: (
+                    <div>
+                      <div style={{ fontSize: 12 }}>{event.label}</div>
+                      <span className="mono" style={{ fontSize: 12, color: "rgba(128,128,128,1)" }}>
+                        {formatDateTime(event.at)}
+                      </span>
+                    </div>
+                  ),
+                }))}
+              />
+            )}
           </Card>
 
           <Card title="批次信息">
-            <div className="kv" style={{ gridTemplateColumns: "92px minmax(0,1fr)" }}>
-              <dt>状态</dt>
-              <dd><BatchStatusBadge status={batch.status} /></dd>
-              <dt>请求槽位</dt>
-              <dd className="mono">{formatNumber(batch.requestedCount)}</dd>
-              <dt>生成耗时</dt>
-              <dd className="mono">{formatDuration(batch.startedAt, batch.reviewReadyAt)}</dd>
-              <dt>审核耗时</dt>
-              <dd className="mono">{formatDuration(batch.reviewReadyAt, batch.submittedAt)}</dd>
-              <dt>规则耗时</dt>
-              <dd className="mono">{formatDuration(batch.submittedAt, batch.completedAt)}</dd>
-              <dt>通过率</dt>
-              <dd className="mono">{formatPercent(batch.progress.reviewApprovalRate)}</dd>
-              <dt>结果规则</dt>
-              <dd className="mono">{batch.resultingRuleVersionId ? shortId(batch.resultingRuleVersionId) : "—"}</dd>
-            </div>
+            <Descriptions column={1} size="small">
+              <Descriptions.Item label="状态">
+                <BatchStatusTag status={batch.status} />
+              </Descriptions.Item>
+              <Descriptions.Item label="请求槽位">
+                <span className="mono">{formatNumber(batch.requestedCount)}</span>
+              </Descriptions.Item>
+              <Descriptions.Item label="生成耗时">
+                <span className="mono">{formatDuration(batch.startedAt, batch.reviewReadyAt)}</span>
+              </Descriptions.Item>
+              <Descriptions.Item label="审核耗时">
+                <span className="mono">{formatDuration(batch.reviewReadyAt, batch.submittedAt)}</span>
+              </Descriptions.Item>
+              <Descriptions.Item label="规则耗时">
+                <span className="mono">{formatDuration(batch.submittedAt, batch.completedAt)}</span>
+              </Descriptions.Item>
+              <Descriptions.Item label="通过率">
+                <span className="mono">{formatPercent(batch.progress.reviewApprovalRate)}</span>
+              </Descriptions.Item>
+              <Descriptions.Item label="结果规则">
+                <span className="mono">
+                  {batch.resultingRuleVersionId ? shortId(batch.resultingRuleVersionId) : "—"}
+                </span>
+              </Descriptions.Item>
+            </Descriptions>
           </Card>
 
           {submitBlockedReason && batch.status === "reviewing" ? (
-            <Notice tone="warn">{submitBlockedReason}</Notice>
+            <Alert type="warning" showIcon title={submitBlockedReason} />
           ) : null}
-        </div>
-      </div>
 
-      <ConfirmDialog
-        open={submitOpen}
-        onClose={() => setSubmitOpen(false)}
-        onConfirm={() => {
-          void submit
-            .run()
-            .then(() => {
-              toast.success("已提交批次", "规则 Agent 开始更新否定规则，分类保持锁定直到新版生效。");
-              setSubmitOpen(false);
-              polling.refresh();
-            })
-            .catch((error: unknown) => {
-              toast.error("提交失败", describeError(error));
-            });
-        }}
-        pending={submit.pending}
-        confirmDisabled={Boolean(submitBlockedReason)}
-        title="提交批次？"
-        description={
-          submitBlockedReason ??
-          "本批已全部裁决。提交后会触发规则 Agent，用本批被拒任务的否定原因更新否定规则。"
-        }
-        consequences={[
-          "提交后分类保持锁定，直到新规则版本发布并生效",
-          "规则 Agent 只学习未标记漏杀的人工拒绝原因",
-          "即使本批没有可学习的原因，也会发布一个可追溯的新版本",
-        ]}
-        confirmLabel="确认提交"
-        error={submit.error ? describeError(submit.error) : undefined}
-      />
-    </div>
+          {category ? (
+            <Card title="分类状态">
+              <Descriptions column={1} size="small">
+                <Descriptions.Item label="分类">
+                  <Link href={`/categories/${category.id}`}>{category.name}</Link>
+                </Descriptions.Item>
+                <Descriptions.Item label="启停">
+                  <EnabledTag enabled={category.enabled} />
+                </Descriptions.Item>
+                <Descriptions.Item label="活动批次">
+                  {category.activeBatchId ? (
+                    <Link href={`/batches/${category.activeBatchId}`} className="mono">
+                      {shortId(category.activeBatchId)}
+                    </Link>
+                  ) : (
+                    "无"
+                  )}
+                </Descriptions.Item>
+              </Descriptions>
+            </Card>
+          ) : null}
+        </Space>
+      </div>
+    </PageStack>
   );
 }
 

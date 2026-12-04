@@ -1,35 +1,32 @@
 "use client";
 
+import { Card, Descriptions, Empty, Space, Table, Tag, Typography } from "antd";
+import type { ColumnsType } from "antd/es/table";
 import { formatDateTime, formatShortDateTime, shortId } from "@/lib/client/labels";
 import type { AuditSummary, MaterialRef, TaskDetail } from "@/lib/client/types";
 import {
-  AuditLabelBadge,
+  AuditLabelTag,
   MissedCheckTag,
-  PurchaseStatusBadge,
   SourceTag,
-  TaskStatusBadge,
-} from "../ui/Badge";
-import { CopyId } from "../ui/Tabs";
-import { KeyValue, Notice } from "../ui/Card";
+  TaskStatusTag,
+} from "../ui/Status";
 import { DecisionLogList } from "./DecisionLogView";
 import { MaterialRefList } from "./MaterialRefList";
 
 function AuditBlock({ audit }: { audit: AuditSummary }) {
   return (
-    <div className="stack-2">
-      <div className="row-between">
-        <span className="strong">审计记录</span>
-        <AuditLabelBadge label={audit.label} />
-      </div>
-      <KeyValue
-        items={[
-          { label: "抽样时间", value: formatDateTime(audit.sampledAt) },
-          { label: "标注时间", value: formatDateTime(audit.labeledAt) },
-          { label: "标注备注", value: audit.labelNote ?? "—" },
-          { label: "恢复时间", value: formatDateTime(audit.restoredAt) },
-        ]}
-      />
-    </div>
+    <Space orientation="vertical" size={8} style={{ width: "100%" }}>
+      <Space size={8}>
+        <Typography.Text strong>审计记录</Typography.Text>
+        <AuditLabelTag label={audit.label} />
+      </Space>
+      <Descriptions column={2} size="small">
+        <Descriptions.Item label="抽样时间">{formatDateTime(audit.sampledAt)}</Descriptions.Item>
+        <Descriptions.Item label="标注时间">{formatDateTime(audit.labeledAt)}</Descriptions.Item>
+        <Descriptions.Item label="标注备注">{audit.labelNote ?? "—"}</Descriptions.Item>
+        <Descriptions.Item label="恢复时间">{formatDateTime(audit.restoredAt)}</Descriptions.Item>
+      </Descriptions>
+    </Space>
   );
 }
 
@@ -50,150 +47,122 @@ export function TaskDetailView({
   showDecisionLogs?: boolean;
   headerExtra?: React.ReactNode;
 }) {
+  const stepColumns: ColumnsType<TaskDetail["steps"][number]> = [
+    {
+      title: "序号",
+      dataIndex: "seq",
+      width: 70,
+      render: (value: number) => <span className="mono">{String(value).padStart(2, "0")}</span>,
+    },
+    {
+      title: "步骤",
+      dataIndex: "text",
+      render: (_, step) => (
+        <div>
+          <div>{step.text}</div>
+          <Space wrap size={4} style={{ marginTop: 4 }}>
+            {step.materialRefIds.map((refId) => {
+              const ref = task.materials.find((item) => item.refId === refId);
+              return ref ? <Tag key={refId}>{ref.inputName}</Tag> : null;
+            })}
+          </Space>
+        </div>
+      ),
+    },
+  ];
+
   return (
-    <div className="stack-4">
-      <div className="stack-2">
-        <div className="row-wrap" style={{ gap: 8 }}>
-          <h2 className="text-lg">{task.name}</h2>
-          <TaskStatusBadge status={task.status} />
-          <SourceTag source={task.source} />
-          {task.discardCheck ? (
-            <span className="tag">
-              机器舍弃类型：{task.discardCheck === "duplicate" ? "查重命中" : "否定原因命中"}
-            </span>
-          ) : null}
-          {task.missedCheck ? <MissedCheckTag checkType={task.missedCheck} /> : null}
-        </div>
-        <div className="row-wrap muted text-xs" style={{ gap: 8 }}>
-          <CopyId value={task.id} label="任务 ID" />
-          <span>修订号 {task.revision}</span>
-          <span>创建 {formatShortDateTime(task.createdAt)}</span>
-          <span>更新 {formatShortDateTime(task.updatedAt)}</span>
-        </div>
-        {headerExtra}
-      </div>
+    <Space orientation="vertical" size={16} style={{ width: "100%" }}>
+      <Card>
+        <Space orientation="vertical" size={8} style={{ width: "100%" }}>
+          <Space wrap size={8}>
+            <Typography.Title level={5} style={{ margin: 0 }}>
+              {task.name}
+            </Typography.Title>
+            <TaskStatusTag status={task.status} />
+            <SourceTag source={task.source} />
+            {task.discardCheck ? (
+              <Tag color={task.discardCheck === "duplicate" ? "blue" : "orange"}>
+                机器舍弃：{task.discardCheck === "duplicate" ? "查重命中" : "否定原因命中"}
+              </Tag>
+            ) : null}
+            {task.missedCheck ? <MissedCheckTag checkType={task.missedCheck} /> : null}
+          </Space>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            <span className="mono">{task.id}</span> · 修订号 {task.revision} · 创建{" "}
+            {formatShortDateTime(task.createdAt)} · 更新 {formatShortDateTime(task.updatedAt)}
+          </Typography.Text>
+          {headerExtra}
+        </Space>
+      </Card>
 
       {task.pendingMaterialCount > 0 ? (
-        <Notice tone="warn" title={`有 ${task.pendingMaterialCount} 个待确认的新物料`}>
-          名称解析相似度不足，需要先确认是已有物料还是新物料，才能通过或恢复。
-        </Notice>
+        <Card size="small" style={{ borderColor: "#faad14" }}>
+          <Space size={8}>
+            <Tag color="warning">待确认</Tag>
+            <Typography.Text>
+              有 {task.pendingMaterialCount} 个待确认的新物料，需要先确认是已有物料还是新物料，才能通过或恢复。
+            </Typography.Text>
+          </Space>
+        </Card>
       ) : null}
 
       {task.negativeReason ? (
-        <Notice tone="danger" title="否定原因">
-          {task.negativeReason}
-        </Notice>
+        <Card size="small" title="否定原因">
+          <Typography.Paragraph style={{ marginBottom: 0 }}>{task.negativeReason}</Typography.Paragraph>
+        </Card>
       ) : null}
 
-      <div className="card">
-        <div className="card-header">
-          <h3>步骤（{task.steps.length}）</h3>
-        </div>
-        <div className="card-body">
-          <ol className="step-list">
-            {task.steps.map((step) => (
-              <li key={step.seq} className="step-item">
-                <span className="step-seq">{step.seq}</span>
-                <div className="step-text">
-                  <div>{step.text}</div>
-                  {step.materialRefIds.length > 0 ? (
-                    <div className="step-materials">
-                      {step.materialRefIds.map((refId) => {
-                        const ref = task.materials.find((item) => item.refId === refId);
-                        if (!ref) return null;
-                        return (
-                          <span key={refId} className="tag">
-                            {ref.inputName}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </div>
+      <Card title={`步骤（${task.steps.length}）`} styles={{ body: { padding: 0 } }}>
+        <Table
+          rowKey="seq"
+          size="small"
+          columns={stepColumns}
+          dataSource={task.steps}
+          pagination={false}
+        />
+      </Card>
 
-      <div className="card">
-        <div className="card-header">
-          <h3>物料（{task.materials.length}）</h3>
-          <span className="card-sub">含采购状态与可用数量，供审核与采购参考</span>
-        </div>
-        <div className="card-body">
-          <MaterialRefList
-            refs={task.materials}
-            onConfirm={onConfirmMaterial}
-            canConfirm={canConfirm}
-          />
-        </div>
-      </div>
+      <Card title={`物料（${task.materials.length}）`} extra="含采购状态与可用数量，供审核与采购参考">
+        <MaterialRefList refs={task.materials} onConfirm={onConfirmMaterial} canConfirm={canConfirm} />
+      </Card>
 
-      <div className="card">
-        <div className="card-header">
-          <h3>生成信息</h3>
-        </div>
-        <div className="card-body">
-          <KeyValue
-            items={[
-              { label: "分类", value: categoryName ?? shortId(task.categoryId) },
-              { label: "来源", value: <SourceTag source={task.source} /> },
-              {
-                label: "批次 / 槽位",
-                value: task.batchId
-                  ? `${batchLabel ?? shortId(task.batchId)} · 槽位 ${task.batchSeq ?? "—"}`
-                  : "—",
-              },
-              {
-                label: "规则版本",
-                value: task.ruleVersionId ? <CopyId value={task.ruleVersionId} label="规则版本" /> : "—",
-              },
-              { label: "生成模型", value: task.generationModelVersion ?? "—" },
-              { label: "创建时间", value: formatDateTime(task.createdAt) },
-              { label: "更新时间", value: formatDateTime(task.updatedAt) },
-            ]}
-          />
-        </div>
-      </div>
+      <Card title="生成信息">
+        <Descriptions column={{ xs: 1, md: 2 }} size="small">
+          <Descriptions.Item label="分类">{categoryName ?? shortId(task.categoryId)}</Descriptions.Item>
+          <Descriptions.Item label="来源">
+            <SourceTag source={task.source} />
+          </Descriptions.Item>
+          <Descriptions.Item label="批次 / 槽位">
+            {task.batchId ? `${batchLabel ?? shortId(task.batchId)} · 槽位 ${task.batchSeq ?? "—"}` : "—"}
+          </Descriptions.Item>
+          <Descriptions.Item label="规则版本">
+            <span className="mono">{task.ruleVersionId ? shortId(task.ruleVersionId) : "—"}</span>
+          </Descriptions.Item>
+          <Descriptions.Item label="生成模型">{task.generationModelVersion ?? "—"}</Descriptions.Item>
+          <Descriptions.Item label="创建时间">{formatDateTime(task.createdAt)}</Descriptions.Item>
+          <Descriptions.Item label="更新时间">{formatDateTime(task.updatedAt)}</Descriptions.Item>
+        </Descriptions>
+      </Card>
 
       {task.audit ? (
-        <div className="card">
-          <div className="card-body">
-            <AuditBlock audit={task.audit} />
-          </div>
-        </div>
+        <Card>
+          <AuditBlock audit={task.audit} />
+        </Card>
       ) : null}
 
       {showDecisionLogs ? (
-        <div className="card">
-          <div className="card-header">
-            <h3>判定日志（{task.decisionLogs.length}）</h3>
-            <span className="card-sub">末端过滤的检索候选、判定结论与依据</span>
-          </div>
-          <div className="card-body">
-            <DecisionLogList logs={task.decisionLogs} />
-          </div>
-        </div>
+        <Card title={`判定日志（${task.decisionLogs.length}）`} extra="末端过滤的检索候选、判定结论与依据">
+          {task.decisionLogs.length === 0 ? (
+            <Empty
+              image={Empty.PRESENTED_IMAGE_SIMPLE}
+              description="没有判定日志（存量导入任务不经过过滤管线）"
+            />
+          ) : (
+            <DecisionLogList logs={task.decisionLogs} defaultOpen={false} />
+          )}
+        </Card>
       ) : null}
-    </div>
-  );
-}
-
-export function MaterialSummaryLine({
-  name,
-  purchaseStatus,
-  availableQuantity,
-}: {
-  name: string;
-  purchaseStatus: "purchased" | "unpurchased";
-  availableQuantity: number;
-}) {
-  return (
-    <span className="row" style={{ gap: 6 }}>
-      <span>{name}</span>
-      <PurchaseStatusBadge status={purchaseStatus} />
-      <span className="muted text-xs tabular">库存 {availableQuantity}</span>
-    </span>
+    </Space>
   );
 }

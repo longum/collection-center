@@ -631,7 +631,7 @@ function BuyerDashboard() {
               title="未采购"
               value={toBuy.length}
               suffix="项"
-              valueStyle={{ color: "#faad14" }}
+              styles={{ content: { color: "#faad14" } }}
             />
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               已通过任务已使用

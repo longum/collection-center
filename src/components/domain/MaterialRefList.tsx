@@ -21,11 +21,29 @@ export function MaterialRefList({
 }) {
   const columns: ColumnsType<MaterialRef> = [
     {
-      title: "提交名称",
+      title: "物料",
       dataIndex: "inputName",
       render: (_, ref) => (
-        <Space orientation="vertical" size={0}>
-          <Typography.Text strong>{ref.inputName}</Typography.Text>
+        <Space orientation="vertical" size={2}>
+          <Space size={6} wrap>
+            <Typography.Text strong>{ref.inputName}</Typography.Text>
+            <ResolutionTag resolution={ref.resolution} />
+          </Space>
+          {ref.material ? (
+            <Space size={6} wrap>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {ref.material.name}
+              </Typography.Text>
+              <PurchaseStatusTag status={ref.material.purchaseStatus} />
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                可用 {ref.material.availableQuantity}
+              </Typography.Text>
+            </Space>
+          ) : (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              尚未关联到物料主数据
+            </Typography.Text>
+          )}
           {ref.candidates.length > 0 ? (
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               候选：{ref.candidates.map((candidate) => candidate.name).join("、")}
@@ -34,41 +52,16 @@ export function MaterialRefList({
         </Space>
       ),
     },
-    {
-      title: "解析",
-      dataIndex: "resolution",
-      width: 120,
-      render: (resolution: MaterialRef["resolution"]) => <ResolutionTag resolution={resolution} />,
-    },
-    {
-      title: "关联物料",
-      key: "material",
-      render: (_, ref) => (ref.material ? ref.material.name : "尚未关联到物料主数据"),
-    },
-    {
-      title: "采购状态",
-      key: "purchase",
-      width: 110,
-      render: (_, ref) =>
-        ref.material ? <PurchaseStatusTag status={ref.material.purchaseStatus} /> : <Tag>待确认</Tag>,
-    },
-    {
-      title: "可用数量",
-      key: "quantity",
-      align: "right",
-      width: 100,
-      render: (_, ref) => <span className="mono">{ref.material ? ref.material.availableQuantity : "—"}</span>,
-    },
     ...(canConfirm && onConfirm
       ? [
           {
             title: "操作",
             key: "action",
-            width: 110,
+            width: 90,
             render: (_: unknown, ref: MaterialRef) =>
               ref.resolution === "pending" ? (
                 <Button size="small" type="primary" onClick={() => onConfirm(ref)}>
-                  确认物料
+                  确认
                 </Button>
               ) : null,
           },

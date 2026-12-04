@@ -282,6 +282,7 @@ export function MaterialMergeDialog({
       onCancel={onClose}
       width={720}
       centered
+      styles={{ body: { maxHeight: "60vh", overflowY: "auto" } }}
       title={`合并物料 · ${source.name}`}
       okText={result ? "完成" : "确认合并"}
       cancelText="取消"

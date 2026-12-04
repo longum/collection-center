@@ -1,16 +1,15 @@
 "use client";
 
-import Link from "next/link";
+import { UndoOutlined } from "@ant-design/icons";
+import { Alert, App, Button, Space } from "antd";
 import { useParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { MaterialConfirmDialog } from "@/components/domain/MaterialRefList";
 import { RestoreTaskDialog } from "@/components/domain/RestoreTaskDialog";
 import { TaskDetailView } from "@/components/domain/TaskDetailView";
 import { RequireRole } from "@/components/layout/RequireRole";
-import { Button } from "@/components/ui/Button";
-import { Notice, PageHeader } from "@/components/ui/Card";
-import { NotFoundState } from "@/components/ui/States";
-import { useToast } from "@/components/ui/Toast";
+import { LoadError, NotFound, PageLoading } from "@/components/ui/AsyncState";
+import { PageHeader, PageStack } from "@/components/ui/Page";
 import { api } from "@/lib/client/api";
 import { ApiError, describeError } from "@/lib/client/errors";
 import { useAsync, useDocumentTitle, useMutation } from "@/lib/client/hooks";
@@ -22,7 +21,7 @@ function isLibrary(value: string): value is TaskLibrary {
 }
 
 function LibraryTaskDetail({ library, taskId }: { library: TaskLibrary; taskId: string }) {
-  const toast = useToast();
+  const { message } = App.useApp();
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [confirmTarget, setConfirmTarget] = useState<MaterialRef | null>(null);
 
@@ -52,27 +51,28 @@ function LibraryTaskDetail({ library, taskId }: { library: TaskLibrary; taskId: 
       }),
   );
 
-  if (state.loading && !state.data) return <div className="loading-row">正在加载任务…</div>;
+  if (state.loading && !state.data) return <PageLoading label="正在加载任务…" />;
   if (state.error) {
     const notFound = state.error instanceof ApiError && state.error.isNotFound;
     if (notFound) {
       return (
-        <NotFoundState
-          title="404 · 任务不在这个库"
-          description="任务的归宿可能已经变化，或者地址有误。"
-          backHref={`/tasks/${library}`}
-          backLabel={`返回${LIBRARY_LABELS[library]}`}
-        />
+        <RequireRole roles={["task_operations"]}>
+          <NotFound
+            title="404 · 任务不在这个库"
+            description="任务的归宿可能已经变化，或者地址有误。"
+          />
+        </RequireRole>
       );
     }
     return (
-      <div className="stack-4">
-        <PageHeader title="任务详情" breadcrumb={[{ label: LIBRARY_LABELS[library], href: `/tasks/${library}` }]} />
-        <Notice tone="danger">{describeError(state.error)}</Notice>
-        <Button icon="refresh" onClick={state.reload}>
-          重试
-        </Button>
-      </div>
+      <PageStack>
+        <PageHeader
+          title="任务详情"
+          backHref={`/tasks/${library}`}
+          backLabel={`返回${LIBRARY_LABELS[library]}`}
+        />
+        <LoadError error={state.error} onRetry={state.reload} />
+      </PageStack>
     );
   }
 
@@ -83,27 +83,30 @@ function LibraryTaskDetail({ library, taskId }: { library: TaskLibrary; taskId: 
   const canConfirm = library === "machine-discarded" && task.status === "machine_discarded";
 
   return (
-    <div className="stack-4">
+    <PageStack>
       <PageHeader
-        eyebrow="数据 / 任务归宿"
-        title={LIBRARY_LABELS[library]}
-        description={`任务 ${task.id}`}
-        breadcrumb={[
-          { label: LIBRARY_LABELS[library], href: `/tasks/${library}` },
-          { label: task.name },
-        ]}
-        actions={
+        title="任务详情"
+        description={
           <>
-            <Button icon="refresh" onClick={state.reload} loading={state.loading}>
+            {LIBRARY_LABELS[library]} · <span className="mono">{shortId(task.id)}</span> ·{" "}
+            {categoryState.data?.name ?? ""}
+          </>
+        }
+        backHref={`/tasks/${library}`}
+        backLabel={`返回${LIBRARY_LABELS[library]}`}
+        breadcrumb={[
+          { title: "任务库", href: "/tasks/approved" },
+          { title: LIBRARY_LABELS[library], href: `/tasks/${library}` },
+          { title: task.name },
+        ]}
+        extra={
+          <>
+            <Button onClick={state.reload} loading={state.loading}>
               刷新
             </Button>
-            {task.audit ? (
-              <Link href={`/audit/${task.audit.id}`} className="btn">
-                审计样本
-              </Link>
-            ) : null}
+            {task.audit ? <Button href={`/audit/${task.audit.id}`}>审计样本</Button> : null}
             {canRestore ? (
-              <Button variant="primary" icon="undo" onClick={() => setRestoreOpen(true)}>
+              <Button type="primary" icon={<UndoOutlined />} onClick={() => setRestoreOpen(true)}>
                 确认误杀并恢复
               </Button>
             ) : null}
@@ -112,21 +115,25 @@ function LibraryTaskDetail({ library, taskId }: { library: TaskLibrary; taskId: 
       />
 
       {library === "machine-discarded" ? (
-        <Notice tone="info" title="机器舍弃库只用于审计和恢复">
-          机器舍弃的任务不作为否定依据。恢复后任务直接进入已通过任务库，原始舍弃判定日志保留。
-          {task.audit?.label === "correct_discard" ? (
-            <>
-              {" "}
-              该样本已标注为<strong>舍弃正确</strong>，不能再恢复。
-            </>
-          ) : null}
-        </Notice>
+        <Alert
+          type="info"
+          showIcon
+          title="机器舍弃库只用于审计和恢复"
+          description={
+            task.audit?.label === "correct_discard"
+              ? "机器舍弃的任务不作为否定依据。该样本已标注为舍弃正确，不能再恢复。"
+              : "恢复后任务直接进入已通过任务库，原始舍弃判定日志保留。"
+          }
+        />
       ) : null}
 
       {library === "human-rejected" ? (
-        <Notice tone="info" title="人工拒绝库是过滤管线的否定依据">
-          过滤时从人工拒绝任务读取原始原因；带判定漏杀标记的任务只用于评估判定模型，不进入规则 Agent 的输入。
-        </Notice>
+        <Alert
+          type="info"
+          showIcon
+          title="人工拒绝库是过滤管线的否定依据"
+          description="过滤时从人工拒绝任务读取原始原因；带判定漏杀标记的任务只用于评估判定模型，不进入规则 Agent 的输入。"
+        />
       ) : null}
 
       <TaskDetailView
@@ -143,7 +150,7 @@ function LibraryTaskDetail({ library, taskId }: { library: TaskLibrary; taskId: 
         hasAuditSample={Boolean(task.audit)}
         onClose={() => setRestoreOpen(false)}
         onRestored={(restored) => {
-          toast.success("任务已恢复", "已进入已通过任务库，可立即检索和导出。");
+          message.success("任务已恢复，已进入已通过任务库");
           state.setData(restored);
         }}
       />
@@ -159,16 +166,14 @@ function LibraryTaskDetail({ library, taskId }: { library: TaskLibrary; taskId: 
           void confirmMaterial
             .run({ refId: confirmTarget.refId, choice })
             .then((updated) => {
-              toast.success("物料已确认", confirmTarget.inputName);
+              message.success(`物料「${confirmTarget.inputName}」已确认`);
               setConfirmTarget(null);
               state.setData(updated);
             })
-            .catch((error: unknown) => {
-              toast.error("确认失败", describeError(error));
-            });
+            .catch((error: unknown) => message.error(describeError(error)));
         }}
       />
-    </div>
+    </PageStack>
   );
 }
 
@@ -179,11 +184,7 @@ export default function LibraryTaskPage() {
   if (!isLibrary(params.library)) {
     return (
       <RequireRole roles={["task_operations"]}>
-        <NotFoundState
-          title="404 · 任务库不存在"
-          backHref="/tasks/approved"
-          backLabel="打开已通过任务库"
-        />
+        <NotFound title="404 · 任务库不存在" />
       </RequireRole>
     );
   }
