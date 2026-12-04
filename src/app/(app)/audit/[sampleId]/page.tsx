@@ -76,6 +76,7 @@ function AuditSampleDetail({ sampleId }: { sampleId: string }) {
   return (
     <div className="stack-4">
       <PageHeader
+        eyebrow="数据 / 舍弃审计"
         title="审计样本"
         description="查看当时的舍弃依据，判定舍弃正确还是误杀。确认误杀后可以恢复为已通过。"
         breadcrumb={[{ label: "机器舍弃审计", href: "/audit" }, { label: shortId(detail.id) }]}

@@ -11,11 +11,10 @@ import { ConfirmDialog } from "@/components/ui/Overlay";
 import { useToast } from "@/components/ui/Toast";
 import { api } from "@/lib/client/api";
 import { describeError } from "@/lib/client/errors";
-import { useDebouncedValue, useMutation, usePagedList } from "@/lib/client/hooks";
+import { useDebouncedValue, useDocumentTitle, useMutation, usePagedList } from "@/lib/client/hooks";
 import { formatShortDateTime, shortId } from "@/lib/client/labels";
 import type { Category, CategoryRunState } from "@/lib/client/types";
 import { RequireRole } from "@/components/layout/RequireRole";
-import { useDocumentTitle } from "@/lib/client/hooks";
 
 function CategoryList() {
   const toast = useToast();
@@ -47,7 +46,6 @@ function CategoryList() {
     [list.items],
   );
 
-  // 契约：分类页有运行中分类时可每 10 秒刷新列表
   useEffect(() => {
     if (!hasRunning) return;
     const timer = setInterval(() => list.reload(), 10_000);
@@ -82,7 +80,7 @@ function CategoryList() {
           <Link href={`/categories/${category.id}`} className="cell-primary">
             {category.name}
           </Link>
-          <div className="cell-sub truncate" style={{ maxWidth: 320 }}>
+          <div className="cell-sub truncate" style={{ maxWidth: 360 }}>
             {category.sceneDescription || "未填写场景描述"}
           </div>
         </div>
@@ -95,11 +93,27 @@ function CategoryList() {
         <div className="stack-2">
           <RunStateBadge state={category.runState} />
           {category.activeBatchId ? (
-            <Link href={`/batches/${category.activeBatchId}`} className="text-xs">
+            <Link href={`/batches/${category.activeBatchId}`} className="mono" style={{ fontSize: 10 }}>
               批次 {shortId(category.activeBatchId)}
             </Link>
           ) : null}
         </div>
+      ),
+    },
+    {
+      key: "rules",
+      header: "规则版本",
+      render: (category) => (
+        <span className="mono" style={{ fontWeight: 650 }}>v{String(category.activeRuleVersion).padStart(2, "0")}</span>
+      ),
+    },
+    {
+      key: "materials",
+      header: "关联配置",
+      render: (category) => (
+        <span className="muted" style={{ fontSize: 11 }}>
+          {category.materialIds.length} 物料 · {category.examples.length} 样例
+        </span>
       ),
     },
     {
@@ -108,28 +122,10 @@ function CategoryList() {
       render: (category) => <EnabledBadge enabled={category.enabled} />,
     },
     {
-      key: "rules",
-      header: "规则版本",
-      align: "right",
-      render: (category) => <span className="tabular">v{category.activeRuleVersion}</span>,
-    },
-    {
-      key: "materials",
-      header: "关联物料",
-      align: "right",
-      render: (category) => <span className="tabular">{category.materialIds.length}</span>,
-    },
-    {
-      key: "examples",
-      header: "样例",
-      align: "right",
-      render: (category) => <span className="tabular">{category.examples.length}</span>,
-    },
-    {
       key: "updatedAt",
       header: "更新时间",
       render: (category) => (
-        <span className="muted text-xs">{formatShortDateTime(category.updatedAt)}</span>
+        <span className="mono muted" style={{ fontSize: 11 }}>{formatShortDateTime(category.updatedAt)}</span>
       ),
     },
     {
@@ -164,23 +160,38 @@ function CategoryList() {
   return (
     <div className="stack-4">
       <PageHeader
-        title="分类管理"
+        eyebrow="配置 / 分类治理"
+        title="分类与规则"
         description="每个分类有一份生成配置和一组否定规则。同一分类串行运行：上一批提交、规则更新完成并生效后才能发起下一批。"
         actions={
           <>
             <Button icon="refresh" onClick={list.reload} loading={list.loading}>
               刷新
             </Button>
-            <Link href="/categories/new" className="btn btn-primary">
-              <span>新建分类</span>
+            <Link href="/categories/new" className="btn btn-lg btn-primary">
+              <span aria-hidden="true">＋</span> 新增分类
             </Link>
           </>
         }
       />
 
+      <div className="grid-4">
+        {[
+          { label: "启用分类", value: list.items.filter((category) => category.enabled).length },
+          { label: "运行中", value: list.items.filter((category) => category.activeBatchId !== null).length },
+          { label: "已停用", value: list.items.filter((category) => !category.enabled).length },
+          { label: "最新规则", value: list.items.length > 0 ? `v${String(Math.max(...list.items.map((category) => category.activeRuleVersion))).padStart(2, "0")}` : "—" },
+        ].map((item) => (
+          <div key={item.label} className="metric" style={{ padding: "10px 13px" }}>
+            <div className="metric-label">{item.label}</div>
+            <div className="metric-value" style={{ fontSize: 28 }}>{item.value}</div>
+          </div>
+        ))}
+      </div>
+
       <Card bodyClassName="flush">
         <div className="filter-bar">
-          <Field label="搜索">
+          <Field label="搜索分类">
             <SearchInput value={query} onChange={setQuery} placeholder="分类名称" />
           </Field>
           <Field label="运行状态">
@@ -271,7 +282,7 @@ function CategoryList() {
 }
 
 export default function CategoriesPage() {
-  useDocumentTitle("分类管理");
+  useDocumentTitle("分类与规则");
   return (
     <RequireRole roles={["task_operations"]}>
       <CategoryList />

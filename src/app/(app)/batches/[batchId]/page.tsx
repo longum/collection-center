@@ -7,7 +7,7 @@ import { BatchFunnel } from "@/components/domain/BatchFunnel";
 import { RequireRole } from "@/components/layout/RequireRole";
 import { BatchStatusBadge, TaskStatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, KeyValue, Metric, Notice, PageHeader } from "@/components/ui/Card";
+import { Card, Notice, PageHeader } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { ConfirmDialog } from "@/components/ui/Overlay";
 import { ErrorState, LoadingState, PollIndicator } from "@/components/ui/States";
@@ -15,19 +15,22 @@ import { useToast } from "@/components/ui/Toast";
 import { api } from "@/lib/client/api";
 import { describeError } from "@/lib/client/errors";
 import { useAsync, useDocumentTitle, useMutation, usePolling } from "@/lib/client/hooks";
-import { formatDateTime, formatDuration, formatPercent, shortId } from "@/lib/client/labels";
+import { formatDateTime, formatDuration, formatNumber, formatPercent, shortId } from "@/lib/client/labels";
 import type { Batch, TaskSummary } from "@/lib/client/types";
 
 const ACTIVE_STATUSES = new Set(["generating", "updating_rules"]);
+
+interface TimelineEvent {
+  at: string;
+  label: string;
+  tone?: "warn" | "success" | "info";
+}
 
 function BatchDetail({ batchId }: { batchId: string }) {
   const toast = useToast();
   const [submitOpen, setSubmitOpen] = useState(false);
 
-  const fetcher = useCallback(
-    (signal: AbortSignal) => api.batches.get(batchId, signal),
-    [batchId],
-  );
+  const fetcher = useCallback((signal: AbortSignal) => api.batches.get(batchId, signal), [batchId]);
 
   const polling = usePolling(fetcher, {
     intervalMs: 2000,
@@ -40,8 +43,7 @@ function BatchDetail({ batchId }: { batchId: string }) {
 
   const categoryState = useAsync(
     useCallback(
-      (signal: AbortSignal) =>
-        batch ? api.categories.get(batch.categoryId, signal) : Promise.resolve(null),
+      (signal: AbortSignal) => (batch ? api.categories.get(batch.categoryId, signal) : Promise.resolve(null)),
       [batch?.categoryId],
     ),
     [batch?.categoryId],
@@ -76,7 +78,7 @@ function BatchDetail({ batchId }: { batchId: string }) {
       key: "seq",
       header: "槽位",
       width: "70px",
-      render: (task) => <span className="tabular">{task.batchSeq ?? "—"}</span>,
+      render: (task) => <span className="mono">{task.batchSeq ?? "—"}</span>,
     },
     {
       key: "name",
@@ -150,11 +152,32 @@ function BatchDetail({ batchId }: { batchId: string }) {
   if (polling.error && !batch) return <ErrorState error={polling.error} onRetry={polling.refresh} />;
   if (!batch) return null;
 
+  const events: TimelineEvent[] = [
+    { at: batch.createdAt, label: `规则快照与分类配置已固定` },
+    ...(batch.startedAt ? [{ at: batch.startedAt, label: "开始生成任务" }] : []),
+    ...(batch.reviewReadyAt ? [{ at: batch.reviewReadyAt, label: `开放人工审核 · ${formatNumber(batch.progress.filterPassedCount)} 条过滤通过` }] : []),
+    ...(batch.submittedAt ? [{ at: batch.submittedAt, label: "整批提交 · 触发规则 Agent", tone: "info" as const }] : []),
+    ...(batch.completedAt ? [{ at: batch.completedAt, label: "规则版本发布并生效 · 分类已解锁", tone: "success" as const }] : []),
+    ...(batch.error
+      ? [{ at: batch.updatedAt, label: `批次失败 ${batch.error.code}${batch.error.failedItemSeq != null ? ` · 槽位 ${batch.error.failedItemSeq}` : ""}`, tone: "warn" as const }]
+      : []),
+  ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+
+  const total = Math.max(batch.requestedCount, 1);
+  const segments = [
+    { label: "已通过", value: batch.progress.reviewApprovedCount, color: "var(--success)" },
+    { label: "待审", value: batch.progress.pendingReviewCount, color: "var(--warn)" },
+    { label: "机器舍弃", value: batch.progress.machineDiscardedCount, color: "var(--muted)" },
+    { label: "人工拒绝", value: batch.progress.humanRejectedCount, color: "var(--danger)" },
+    { label: "无效", value: batch.progress.invalidCount, color: "var(--panel-3)" },
+  ];
+
   return (
     <div className="stack-4">
       <PageHeader
-        title={category ? `${category.name} · 批次` : "批次详情"}
-        description={`批次 ${batch.id}`}
+        eyebrow="生产 / 批次监控"
+        title="任务生成"
+        description={`${category?.name ?? shortId(batch.categoryId)} · ${shortId(batch.id)} · 从检查点查看生成进度、末端过滤和人审分流。`}
         breadcrumb={[{ label: "任务生成", href: "/batches" }, { label: shortId(batch.id) }]}
         actions={
           <>
@@ -186,10 +209,17 @@ function BatchDetail({ batchId }: { batchId: string }) {
             ) : null}
             {batch.status === "reviewing" ? (
               <>
-                <Link href={`/review?batchId=${batch.id}`} className="btn">
+                <Link href={`/review?batchId=${batch.id}`} className="btn btn-lg">
                   去审核
                 </Link>
-                <Button variant="primary" icon="check" onClick={() => setSubmitOpen(true)}>
+                <Button
+                  variant="primary"
+                  icon="check"
+                  size="lg"
+                  disabled={pendingCount > 0}
+                  title={pendingCount > 0 ? `还有 ${pendingCount} 条未审核` : "提交整批并触发规则更新"}
+                  onClick={() => setSubmitOpen(true)}
+                >
                   提交批次
                 </Button>
               </>
@@ -205,137 +235,206 @@ function BatchDetail({ batchId }: { batchId: string }) {
         </Notice>
       ) : null}
 
-      {batch.error ? (
-        <Notice tone="danger" title={`批次失败：${batch.error.code}`}>
-          {batch.error.failedItemSeq != null ? `失败槽位 ${batch.error.failedItemSeq}。` : ""}
-          {batch.error.retryable ? "这是可重试故障，点「重试」从检查点继续。" : "该故障不可重试。"}
-        </Notice>
-      ) : null}
-
-      {batch.status === "updating_rules" ? (
-        <Notice tone="info" title="规则更新中">
-          提交已触发规则 Agent。规则发布并生效后分类自动解锁，下一批使用新版规则。
-        </Notice>
-      ) : null}
-
-      {batch.status === "completed" ? (
-        <Notice tone="success" title="批次已完成">
-          新规则版本已发布并生效，分类已解锁。
-          {batch.resultingRuleVersionId ? (
-            <>
-              {" "}
-              <Link href={`/categories/${batch.categoryId}`}>查看规则版本差异</Link>
-            </>
-          ) : null}
-        </Notice>
-      ) : null}
-
-      <div className="grid-4">
-        <Metric
-          label="生成合格"
-          icon="batch"
-          value={batch.progress.generatedCount}
-          hint={`请求 ${batch.requestedCount} 个槽位`}
-          tone={active ? "accent" : undefined}
-        />
-        <Metric
-          label="待审核"
-          icon="review"
-          value={batch.progress.pendingReviewCount}
-          hint="过滤通过后进入队列"
-          tone={batch.progress.pendingReviewCount > 0 ? "warn" : undefined}
-        />
-        <Metric
-          label="人审通过"
-          icon="check"
-          value={batch.progress.reviewApprovedCount}
-          hint={`通过率 ${formatPercent(batch.progress.reviewApprovalRate)}`}
-        />
-        <Metric
-          label="机器舍弃"
-          icon="audit"
-          value={batch.progress.machineDiscardedCount}
-          hint={`恢复误杀 ${batch.progress.restoredCount}`}
-        />
-      </div>
-
-      <div className="grid-2">
-        <Card title="漏斗" sub="生成 → 过滤 → 人审">
-          <BatchFunnel progress={batch.progress} requestedCount={batch.requestedCount} />
-        </Card>
-
-        <Card title="批次信息">
-          <KeyValue
-            items={[
-              { label: "状态", value: <BatchStatusBadge status={batch.status} /> },
-              {
-                label: "分类",
-                value: category ? (
-                  <Link href={`/categories/${batch.categoryId}`}>{category.name}</Link>
-                ) : (
-                  shortId(batch.categoryId)
-                ),
-              },
-              {
-                label: "生成用规则版本",
-                value: batch.ruleVersionId ? shortId(batch.ruleVersionId) : "—",
-              },
-              {
-                label: "结果规则版本",
-                value: batch.resultingRuleVersionId ? shortId(batch.resultingRuleVersionId) : "—",
-              },
-              { label: "请求槽位", value: batch.requestedCount },
-              { label: "发起时间", value: formatDateTime(batch.createdAt) },
-              { label: "开始生成", value: formatDateTime(batch.startedAt) },
-              { label: "开放审核", value: formatDateTime(batch.reviewReadyAt) },
-              { label: "提交时间", value: formatDateTime(batch.submittedAt) },
-              { label: "完成时间", value: formatDateTime(batch.completedAt) },
-              {
-                label: "生成耗时",
-                value: formatDuration(batch.startedAt, batch.reviewReadyAt),
-              },
-              {
-                label: "审核耗时",
-                value: formatDuration(batch.reviewReadyAt, batch.submittedAt),
-              },
-              {
-                label: "规则耗时",
-                value: formatDuration(batch.submittedAt, batch.completedAt),
-              },
-            ]}
-          />
-        </Card>
-      </div>
-
       <Card
-        title="批次任务"
+        title={
+          <span>
+            <span className="mono">{shortId(batch.id)}</span>{" "}
+            <span style={{ fontSize: 13, fontWeight: 600 }}>{category?.name ?? shortId(batch.categoryId)}</span>
+          </span>
+        }
         sub={
-          batch.status === "generating"
-            ? "生成中，任务在槽位过滤完成后才会出现"
-            : `共 ${tasksState.data?.length ?? 0} 条`
+          <span>
+            规则快照{" "}
+            <span className="mono" title={batch.ruleVersionId ?? undefined}>
+              {category ? `v${String(category.activeRuleVersion).padStart(2, "0")}` : batch.ruleVersionId ? shortId(batch.ruleVersionId) : "—"}
+            </span>{" "}
+            · 创建于{" "}
+            <span className="mono">{formatDateTime(batch.createdAt)}</span>
+          </span>
         }
-        bodyClassName="flush"
-        actions={
-          <Button size="sm" icon="refresh" onClick={tasksState.reload} loading={tasksState.loading}>
-            刷新任务
-          </Button>
-        }
+        actions={<BatchStatusBadge status={batch.status} />}
       >
-        {batch.status === "generating" ? (
-          <div className="empty-cell">生成中…开放审核后这里会列出本批全部任务。</div>
-        ) : (
-          <DataTable
-            columns={taskColumns}
-            rows={tasksState.data ?? []}
-            rowKey={(task) => task.id}
-            loading={tasksState.loading}
-            error={tasksState.error}
-            onRetry={tasksState.reload}
-            dense
-            empty={<div className="empty-cell">这个批次没有任务</div>}
-          />
-        )}
+        <div className="stack-3">
+          {batch.status === "generation_failed" || batch.status === "rules_failed" ? (
+            <div className="row-between">
+              <div
+                style={{
+                  padding: "10px 12px",
+                  border: "1px solid var(--warn-line)",
+                  borderRadius: 4,
+                  background: "var(--warn-soft)",
+                  color: "var(--warn)",
+                  fontSize: 12,
+                  lineHeight: 1.55,
+                }}
+              >
+                批次失败 {batch.error?.code}
+                {batch.error?.failedItemSeq != null ? ` · 槽位 ${batch.error.failedItemSeq}` : ""}。
+                {batch.error?.retryable ? " 可从已提交检查点继续重试。" : " 该故障不可重试。"}
+              </div>
+              <Button
+                variant="primary"
+                icon="refresh"
+                loading={retry.pending}
+                onClick={() => {
+                  void retry
+                    .run()
+                    .then(() => {
+                      toast.success("已重试", "批次回到运行状态。");
+                      polling.refresh();
+                    })
+                    .catch((error: unknown) => toast.error("重试失败", describeError(error)));
+                }}
+              >
+                重试失败批次
+              </Button>
+            </div>
+          ) : null}
+
+          {batch.status === "reviewing" ? (
+            <div className="row-between">
+              <div
+                style={{
+                  padding: "10px 12px",
+                  border: "1px solid var(--warn-line)",
+                  borderRadius: 4,
+                  background: "var(--warn-soft)",
+                  color: "var(--warn)",
+                  fontSize: 12,
+                  lineHeight: 1.55,
+                }}
+              >
+                批次审完并提交后更新规则。新版生效后自动解锁。
+              </div>
+              <Link href={`/review?batchId=${batch.id}`} className="btn btn-lg btn-primary">
+                继续审核 →
+              </Link>
+            </div>
+          ) : null}
+
+          {batch.status === "updating_rules" ? (
+            <Notice tone="info" title="规则更新中">
+              提交已触发规则 Agent。规则发布并生效后分类自动解锁，下一批使用新版规则。
+            </Notice>
+          ) : null}
+
+          {batch.status === "completed" ? (
+            <Notice tone="success" title="批次已完成">
+              新规则版本已发布并生效，分类已解锁。
+              {batch.resultingRuleVersionId ? (
+                <>
+                  {" "}
+                  <Link href={`/categories/${batch.categoryId}`}>查看规则版本差异</Link>
+                </>
+              ) : null}
+            </Notice>
+          ) : null}
+
+          <div className="row-wrap" style={{ gap: 8 }}>
+            <span className="muted" style={{ fontSize: 11 }}>聚合进度（接口未提供逐槽位数据）</span>
+            <span className="grow" />
+            {segments.map((segment) => (
+              <span key={segment.label} className="row" style={{ gap: 4, fontSize: 10, color: "var(--muted)" }}>
+                <span style={{ width: 7, height: 7, borderRadius: 2, background: segment.color }} />
+                {segment.label} {formatNumber(segment.value)}
+              </span>
+            ))}
+          </div>
+          <div style={{ display: "flex", height: 10, borderRadius: 2, overflow: "hidden", background: "var(--panel-2)" }}>
+            {segments.map((segment) => (
+              <div
+                key={segment.label}
+                title={`${segment.label} ${segment.value}`}
+                style={{ width: `${Math.min(100, (segment.value / total) * 100)}%`, background: segment.color }}
+              />
+            ))}
+          </div>
+        </div>
       </Card>
+
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 302px", gap: 14, minWidth: 0 }}>
+        <div className="stack-4" style={{ minWidth: 0 }}>
+          <Card title="批次漏斗" bodyClassName="tight">
+            <BatchFunnel progress={batch.progress} requestedCount={batch.requestedCount} />
+          </Card>
+
+          <Card
+            title="批次任务"
+            sub={
+              batch.status === "generating"
+                ? "生成中，任务在槽位过滤完成后才会出现"
+                : `共 ${tasksState.data?.length ?? 0} 条 · 点任务查看详情或裁决`
+            }
+            bodyClassName="flush"
+            actions={
+              <Button size="sm" icon="refresh" onClick={tasksState.reload} loading={tasksState.loading}>
+                刷新任务
+              </Button>
+            }
+          >
+            {batch.status === "generating" ? (
+              <div className="empty-cell">生成中…开放审核后这里会列出本批全部任务。</div>
+            ) : (
+              <DataTable
+                columns={taskColumns}
+                rows={tasksState.data ?? []}
+                rowKey={(task) => task.id}
+                loading={tasksState.loading}
+                error={tasksState.error}
+                onRetry={tasksState.reload}
+                dense
+                empty={<div className="empty-cell">这个批次没有任务</div>}
+              />
+            )}
+          </Card>
+        </div>
+
+        <div className="stack-4" style={{ minWidth: 0 }}>
+          <Card title="处理记录" sub="由批次时间戳与错误信息生成">
+            <div className="stack-2">
+              {events.length === 0 ? (
+                <span className="muted" style={{ fontSize: 11 }}>暂无处理记录</span>
+              ) : (
+                events.map((event) => (
+                  <div
+                    key={`${event.at}-${event.label}`}
+                    className="row"
+                    style={{ alignItems: "flex-start", gap: 8, padding: "7px 0", borderBottom: "1px solid var(--line)" }}
+                  >
+                    <span className="mono muted" style={{ fontSize: 10, whiteSpace: "nowrap" }}>
+                      {formatDateTime(event.at).slice(11, 19)}
+                    </span>
+                    <span style={{ fontSize: 11 }}>{event.label}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </Card>
+
+          <Card title="批次信息">
+            <div className="kv" style={{ gridTemplateColumns: "92px minmax(0,1fr)" }}>
+              <dt>状态</dt>
+              <dd><BatchStatusBadge status={batch.status} /></dd>
+              <dt>请求槽位</dt>
+              <dd className="mono">{formatNumber(batch.requestedCount)}</dd>
+              <dt>生成耗时</dt>
+              <dd className="mono">{formatDuration(batch.startedAt, batch.reviewReadyAt)}</dd>
+              <dt>审核耗时</dt>
+              <dd className="mono">{formatDuration(batch.reviewReadyAt, batch.submittedAt)}</dd>
+              <dt>规则耗时</dt>
+              <dd className="mono">{formatDuration(batch.submittedAt, batch.completedAt)}</dd>
+              <dt>通过率</dt>
+              <dd className="mono">{formatPercent(batch.progress.reviewApprovalRate)}</dd>
+              <dt>结果规则</dt>
+              <dd className="mono">{batch.resultingRuleVersionId ? shortId(batch.resultingRuleVersionId) : "—"}</dd>
+            </div>
+          </Card>
+
+          {submitBlockedReason && batch.status === "reviewing" ? (
+            <Notice tone="warn">{submitBlockedReason}</Notice>
+          ) : null}
+        </div>
+      </div>
 
       <ConfirmDialog
         open={submitOpen}
@@ -367,10 +466,6 @@ function BatchDetail({ batchId }: { batchId: string }) {
         confirmLabel="确认提交"
         error={submit.error ? describeError(submit.error) : undefined}
       />
-
-      {submitBlockedReason && batch.status === "reviewing" ? (
-        <Notice tone="warn">{submitBlockedReason}</Notice>
-      ) : null}
     </div>
   );
 }

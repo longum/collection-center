@@ -31,11 +31,12 @@ function RulesOverview() {
   return (
     <div className="stack-4">
       <PageHeader
+        eyebrow="配置 / 规则治理"
         title="规则版本"
         description="否定规则按分类维护，不在分类之间继承。规则 Agent 写入的新版本立即生效；人工修改与回滚同样产生新版本。"
         actions={
           selected ? (
-            <Link href={`/categories/${selected.id}`} className="btn">
+            <Link href={`/categories/${selected.id}`} className="btn btn-lg">
               打开分类
             </Link>
           ) : null

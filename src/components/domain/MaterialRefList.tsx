@@ -90,6 +90,7 @@ export function MaterialConfirmDialog({
   onSubmit,
   pending = false,
   error,
+  initialMode,
 }: {
   open: boolean;
   refItem: MaterialRef | null;
@@ -97,6 +98,7 @@ export function MaterialConfirmDialog({
   onSubmit: (choice: { choice: "existing"; materialId: string } | { choice: "new"; name: string }) => void;
   pending?: boolean;
   error?: unknown;
+  initialMode?: "existing" | "new";
 }) {
   const [mode, setMode] = useState<"existing" | "new">("existing");
   const [query, setQuery] = useState("");
@@ -109,11 +111,11 @@ export function MaterialConfirmDialog({
 
   useEffect(() => {
     if (!open || !refItem) return;
-    setMode(refItem.candidates.length > 0 ? "existing" : "new");
+    setMode(initialMode ?? (refItem.candidates.length > 0 ? "existing" : "new"));
     setQuery("");
     setNewName(refItem.inputName);
     setSelectedId(refItem.candidates[0]?.materialId ?? null);
-  }, [open, refItem]);
+  }, [open, refItem, initialMode]);
 
   useEffect(() => {
     if (!open) return;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client/api";
 import { describeError, fieldErrorMap } from "@/lib/client/errors";
 import { ruleContentSchema, zodFieldErrors } from "@/lib/client/forms";
@@ -8,12 +8,14 @@ import { useAsync, useMutation } from "@/lib/client/hooks";
 import { formatDateTime } from "@/lib/client/labels";
 import type { RuleDiff, RuleEntryInput, RuleVersion, RuleVersionSummary } from "@/lib/client/types";
 import { Button } from "../ui/Button";
-import { Card, Notice } from "../ui/Card";
+import { Card } from "../ui/Card";
 import { Drawer, ConfirmDialog } from "../ui/Overlay";
 import { EmptyState, ErrorState, LoadingState } from "../ui/States";
 import { useToast } from "../ui/Toast";
 import { RuleContentEditor } from "./RuleContentEditor";
-import { RuleDiffView, RuleVersionDetail, RuleVersionTimeline } from "./RuleViews";
+import { RuleDiffView, RuleEntryList, RuleVersionDetail, RuleVersionTimeline } from "./RuleViews";
+
+const versionLabel = (version: number) => `v${String(version).padStart(2, "0")}`;
 
 export function CategoryRulesPanel({
   categoryId,
@@ -29,12 +31,16 @@ export function CategoryRulesPanel({
   onChanged?: () => void;
 }) {
   const toast = useToast();
-  const [selected, setSelected] = useState<RuleVersionSummary[]>([]);
+  const [olderId, setOlderId] = useState<string | null>(null);
+  const [mode, setMode] = useState<"diff" | "snapshot">("diff");
   const [viewing, setViewing] = useState<RuleVersion | null>(null);
   const [viewLoading, setViewLoading] = useState(false);
+  const [snapshotVersion, setSnapshotVersion] = useState<RuleVersion | null>(null);
+  const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [diff, setDiff] = useState<RuleDiff | null>(null);
   const [diffError, setDiffError] = useState<unknown>(null);
   const [diffLoading, setDiffLoading] = useState(false);
+  const [diffNonce, setDiffNonce] = useState(0);
 
   const [editOpen, setEditOpen] = useState(false);
   const [editValue, setEditValue] = useState<RuleEntryInput[]>([]);
@@ -46,40 +52,52 @@ export function CategoryRulesPanel({
     [categoryId],
   );
   const versions = useAsync(loadVersions, [categoryId]);
+  const items = versions.data?.items ?? [];
 
   const activeVersion = useMemo(
-    () => versions.data?.items.find((version) => version.id === activeRuleVersionId) ?? null,
-    [versions.data, activeRuleVersionId],
+    () => items.find((version) => version.id === activeRuleVersionId) ?? items[0] ?? null,
+    [items, activeRuleVersionId],
   );
 
-  const loadDiff = useCallback(async () => {
-    if (selected.length !== 2) {
+  const older = useMemo(
+    () => items.find((version) => version.id === olderId) ?? items.find((version) => version.id !== activeVersion?.id) ?? null,
+    [items, olderId, activeVersion],
+  );
+
+  useEffect(() => {
+    if (olderId === null && activeVersion) {
+      const previous = items.find((version) => version.version < activeVersion.version);
+      setOlderId(previous?.id ?? null);
+    }
+  }, [items, olderId, activeVersion]);
+
+  useEffect(() => {
+    if (mode !== "diff" || !older || !activeVersion || older.id === activeVersion.id) {
       setDiff(null);
       return;
     }
-    const [from, to] = [...selected].sort((a, b) => a.version - b.version);
+    let cancelled = false;
+    const [from, to] = [older, activeVersion].sort((a, b) => a.version - b.version);
     setDiffLoading(true);
     setDiffError(null);
-    try {
-      const result = await api.categories.diffRules(categoryId, from.id, to.id);
-      setDiff(result);
-    } catch (error) {
-      setDiffError(error);
-      setDiff(null);
-    } finally {
-      setDiffLoading(false);
-    }
-  }, [categoryId, selected]);
-
-  const toggleSelect = (version: RuleVersionSummary) => {
-    setSelected((previous) => {
-      const exists = previous.some((item) => item.id === version.id);
-      const next = exists
-        ? previous.filter((item) => item.id !== version.id)
-        : [...previous, version].slice(-2);
-      return next;
-    });
-  };
+    api.categories
+      .diffRules(categoryId, from.id, to.id)
+      .then((result) => {
+        if (!cancelled) setDiff(result);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setDiffError(error);
+          setDiff(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setDiffLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [categoryId, mode, older, activeVersion, diffNonce]);
 
   const openVersion = async (version: RuleVersionSummary) => {
     setViewLoading(true);
@@ -90,6 +108,21 @@ export function CategoryRulesPanel({
       toast.error("读取规则版本失败", describeError(error));
     } finally {
       setViewLoading(false);
+    }
+  };
+
+  const showSnapshot = async () => {
+    setMode("snapshot");
+    if (!activeVersion) return;
+    if (snapshotVersion?.id === activeVersion.id) return;
+    setSnapshotLoading(true);
+    try {
+      const detail = await api.categories.getRule(categoryId, activeVersion.id);
+      setSnapshotVersion(detail);
+    } catch (error) {
+      toast.error("读取规则快照失败", describeError(error));
+    } finally {
+      setSnapshotLoading(false);
     }
   };
 
@@ -110,16 +143,16 @@ export function CategoryRulesPanel({
     }
   };
 
-  const saveRules = useMutation(async (content: RuleEntryInput[]) => {
-    return api.categories.createRuleVersion(categoryId, {
+  const saveRules = useMutation(async (content: RuleEntryInput[]) =>
+    api.categories.createRuleVersion(categoryId, {
       expectedActiveVersionId: activeRuleVersionId,
       content,
-    });
-  });
+    }),
+  );
 
-  const rollback = useMutation(async (versionId: string) => {
-    return api.categories.rollbackRule(categoryId, versionId, activeRuleVersionId);
-  });
+  const rollback = useMutation(async (versionId: string) =>
+    api.categories.rollbackRule(categoryId, versionId, activeRuleVersionId),
+  );
 
   const submitRules = async () => {
     const parsed = ruleContentSchema.safeParse(
@@ -151,8 +184,8 @@ export function CategoryRulesPanel({
     try {
       const created = await rollback.run(rollbackTarget.id);
       toast.success(
-        `已回滚到 v${rollbackTarget.version} 的内容`,
-        `生成新版本 v${created.version}，活动指针已切换。`,
+        `已回滚到 ${versionLabel(rollbackTarget.version)} 的内容`,
+        `生成新版本 ${versionLabel(created.version)}，活动指针已切换。`,
       );
       setRollbackTarget(null);
       versions.reload();
@@ -164,37 +197,30 @@ export function CategoryRulesPanel({
 
   if (versions.loading && !versions.data) return <LoadingState label="正在加载规则版本…" />;
   if (versions.error) return <ErrorState error={versions.error} onRetry={versions.reload} />;
-  const items = versions.data?.items ?? [];
+
+  const canCompare = Boolean(older && activeVersion && older.id !== activeVersion.id);
 
   return (
     <div className="stack-4">
-      {locked ? (
-        <Notice tone="warn" title="分类正在运行，手动改规则已锁定">
-          规则 Agent 发布新版本并生效后才能手动编辑或回滚。
-        </Notice>
-      ) : null}
-
       <div className="row-between">
-        <div className="muted text-xs">
-          当前生效：<strong>v{activeVersion?.version ?? "—"}</strong> · 共 {items.length} 个版本 ·
-          回滚与人工编辑都会追加新版本，历史版本不可修改。
-        </div>
-        <div className="row">
-          <Button icon="edit" onClick={openEditor} disabled={locked}>
-            手动编辑规则
-          </Button>
-        </div>
+        <span className="muted" style={{ fontSize: 11 }}>
+          当前生效 <strong className="mono">{activeVersion ? versionLabel(activeVersion.version) : "—"}</strong> · 共{" "}
+          {items.length} 个版本 · {locked ? "分类运行中，手动改规则已锁定。" : "回滚与人工编辑都会追加新版本，历史版本不可修改。"}
+        </span>
+        <Button icon="edit" onClick={openEditor} disabled={locked}>
+          手动编辑规则
+        </Button>
       </div>
 
-      <div className="grid-2">
+      <div style={{ display: "grid", gridTemplateColumns: "295px minmax(0,1fr)", gap: 14, minWidth: 0 }}>
         <Card
           title="版本时间线"
-          sub="选择两个版本查看差异"
-          bodyClassName="tight"
+          sub="由新到旧 · 点击版本查看差异"
+          bodyClassName="flush"
           actions={
-            selected.length > 0 ? (
-              <Button size="sm" variant="ghost" onClick={() => setSelected([])}>
-                清空选择
+            olderId ? (
+              <Button size="sm" variant="ghost" onClick={() => setOlderId(null)}>
+                清空
               </Button>
             ) : null
           }
@@ -202,8 +228,15 @@ export function CategoryRulesPanel({
           <RuleVersionTimeline
             versions={items}
             activeVersionId={activeRuleVersionId}
-            selectedIds={selected.map((item) => item.id)}
-            onSelect={toggleSelect}
+            selectedIds={olderId ? [olderId] : []}
+            onSelect={(version) => {
+              if (version.id === activeVersion?.id) {
+                void openVersion(version);
+                return;
+              }
+              setMode("diff");
+              setOlderId(version.id);
+            }}
             onView={openVersion}
             onRollback={setRollbackTarget}
             canRollback={!locked}
@@ -211,61 +244,80 @@ export function CategoryRulesPanel({
         </Card>
 
         <Card
-          title="版本差异"
+          title="两版差异"
           sub={
-            selected.length === 2
-              ? `v${[...selected].sort((a, b) => a.version - b.version)[0].version} → v${
-                  [...selected].sort((a, b) => a.version - b.version)[1].version
-                }`
-              : "在左侧选择两个版本"
+            mode === "snapshot"
+              ? `当前生效规则快照 · ${activeVersion ? versionLabel(activeVersion.version) : "—"}`
+              : canCompare && older && activeVersion
+                ? `按规则键追踪修改 · ${versionLabel(older.version)} → ${versionLabel(activeVersion.version)}`
+                : "选择左侧任一历史版本作为对比基准"
           }
           actions={
-            <Button
-              size="sm"
-              icon="refresh"
-              onClick={() => void loadDiff()}
-              disabled={selected.length !== 2}
-              loading={diffLoading}
-            >
-              对比
-            </Button>
+            <div className="row">
+              <Button
+                size="sm"
+                onClick={() => {
+                  if (mode === "snapshot") {
+                    setMode("diff");
+                  } else {
+                    void showSnapshot();
+                  }
+                }}
+              >
+                {mode === "snapshot" ? "查看版本差异" : "查看规则快照"}
+              </Button>
+              <Button
+                size="sm"
+                icon="undo"
+                disabled={locked || !older || older.id === activeVersion?.id}
+                onClick={() => older && setRollbackTarget(older)}
+              >
+                回滚此版本
+              </Button>
+            </div>
           }
         >
-          {selected.length !== 2 ? (
+          {mode === "snapshot" ? (
+            snapshotLoading ? (
+              <LoadingState label="正在读取规则快照…" />
+            ) : snapshotVersion ? (
+              <RuleEntryList entries={snapshotVersion.content} />
+            ) : (
+              <EmptyState title="还没有读取快照" description="点击上方按钮读取当前生效版本。" icon="rule" />
+            )
+          ) : !canCompare ? (
             <EmptyState
-              title="还没有选择两个版本"
-              description="在时间线里点「加入对比」选两个版本，再点对比查看新增、删除与修改。"
+              title="只有一版规则"
+              description="发布或回滚产生第二个版本后，这里会自动显示新增、修改与移除。"
               icon="rule"
             />
           ) : diffLoading ? (
             <LoadingState label="正在计算差异…" />
           ) : diffError ? (
-            <ErrorState error={diffError} onRetry={() => void loadDiff()} />
+            <ErrorState error={diffError} onRetry={() => setDiffNonce((value) => value + 1)} />
           ) : diff ? (
             <RuleDiffView
               diff={diff}
-              fromLabel={`v${[...selected].sort((a, b) => a.version - b.version)[0].version}`}
-              toLabel={`v${[...selected].sort((a, b) => a.version - b.version)[1].version}`}
+              fromLabel={older ? versionLabel(older.version) : "—"}
+              toLabel={activeVersion ? versionLabel(activeVersion.version) : "—"}
             />
           ) : (
-            <EmptyState
-              title="点「对比」查看差异"
-              description="差异按稳定 key 输出新增、删除、修改及整条前后值。"
-              icon="rule"
-              action={
-                <Button size="sm" variant="primary" onClick={() => void loadDiff()}>
-                  对比所选版本
-                </Button>
-              }
-            />
+            <EmptyState title="还没有差异数据" icon="rule" />
           )}
         </Card>
+      </div>
+
+      <div className="row-between">
+        <span className="muted" style={{ fontSize: 11 }}>规则仅在当前分类生效</span>
+        <span className="muted" style={{ fontSize: 11 }}>
+          {categoryName} · {items.length} 个版本
+        </span>
       </div>
 
       <Drawer
         open={Boolean(viewing) || viewLoading}
         onClose={() => setViewing(null)}
-        title={viewing ? `${categoryName} · 规则 v${viewing.version}` : "读取中…"}
+        title={viewing ? `${categoryName} · 规则 ${versionLabel(viewing.version)}` : "读取中…"}
         sub={viewing ? `${formatDateTime(viewing.createdAt)} · ${viewing.content.length} 条` : undefined}
         wide
       >
@@ -276,7 +328,7 @@ export function CategoryRulesPanel({
         open={editOpen}
         onClose={() => setEditOpen(false)}
         title={`手动编辑规则 · ${categoryName}`}
-        sub={`基于当前生效版本 v${activeVersion?.version ?? "—"} 编辑，保存后产生新版本并立即生效。`}
+        sub={`基于当前生效版本 ${activeVersion ? versionLabel(activeVersion.version) : "—"} 编辑，保存后产生新版本并立即生效。`}
         wide
         footer={
           <>
@@ -297,7 +349,7 @@ export function CategoryRulesPanel({
         />
         {saveRules.error ? (
           <div style={{ marginTop: 12 }}>
-            <Notice tone="danger">{describeError(saveRules.error)}</Notice>
+            <span className="field-error">{describeError(saveRules.error)}</span>
           </div>
         ) : null}
       </Drawer>
@@ -308,10 +360,10 @@ export function CategoryRulesPanel({
         onConfirm={confirmRollback}
         pending={rollback.pending}
         danger
-        title={rollbackTarget ? `回滚到 v${rollbackTarget.version}？` : "回滚"}
+        title={rollbackTarget ? `回滚到 ${versionLabel(rollbackTarget.version)}？` : "回滚"}
         description={
           rollbackTarget
-            ? `将复制 v${rollbackTarget.version} 的 ${rollbackTarget.source === "agent" ? "规则 Agent" : "历史"}内容，生成一个新的活动版本。`
+            ? `将复制 ${versionLabel(rollbackTarget.version)} 的 ${rollbackTarget.source === "agent" ? "规则 Agent" : "历史"}内容，生成一个新的活动版本。`
             : undefined
         }
         consequences={[
@@ -325,3 +377,4 @@ export function CategoryRulesPanel({
     </div>
   );
 }
+

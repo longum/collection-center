@@ -10,11 +10,7 @@ import { DataTable, Pagination, type Column } from "@/components/ui/DataTable";
 import { Field, Select } from "@/components/ui/Form";
 import { LoadingState } from "@/components/ui/States";
 import { api } from "@/lib/client/api";
-import {
-  useAsync,
-  useDocumentTitle,
-  usePagedList,
-} from "@/lib/client/hooks";
+import { useAsync, useDocumentTitle, usePagedList } from "@/lib/client/hooks";
 import { formatShortDateTime, shortId } from "@/lib/client/labels";
 import type { TaskSummary } from "@/lib/client/types";
 
@@ -55,7 +51,17 @@ function ReviewQueue() {
   const categoryName = (id: string) =>
     categories.find((category) => category.id === id)?.name ?? shortId(id);
 
+  const selectedBatch = batches.find((batch) => batch.id === batchId) ?? null;
+  const pendingMaterials = list.items.reduce((sum, task) => sum + task.pendingMaterialCount, 0);
+  const firstTask = list.items[0] ?? null;
+
   const columns: Column<TaskSummary>[] = [
+    {
+      key: "slot",
+      header: "槽位",
+      width: "70px",
+      render: (task) => <span className="mono muted">#{task.batchSeq ?? "—"}</span>,
+    },
     {
       key: "name",
       header: "任务",
@@ -65,7 +71,7 @@ function ReviewQueue() {
             {task.name}
           </Link>
           <div className="cell-sub mono">
-            {shortId(task.id)} · 修订号 {task.revision}
+            {shortId(task.id)} · r{task.revision}
           </div>
         </div>
       ),
@@ -77,27 +83,22 @@ function ReviewQueue() {
     },
     {
       key: "batch",
-      header: "批次 / 槽位",
-      render: (task) => (
-        <span className="row" style={{ gap: 6 }}>
-          {task.batchId ? (
-            <Link href={`/batches/${task.batchId}`} className="text-xs">
-              {shortId(task.batchId)}
-            </Link>
-          ) : (
-            "—"
-          )}
-          <span className="muted text-xs tabular">#{task.batchSeq ?? "—"}</span>
-        </span>
-      ),
+      header: "批次",
+      render: (task) =>
+        task.batchId ? (
+          <Link href={`/batches/${task.batchId}`} className="mono" style={{ fontSize: 11 }}>
+            {shortId(task.batchId)}
+          </Link>
+        ) : (
+          "—"
+        ),
     },
     {
       key: "pending",
       header: "待确认物料",
-      align: "right",
       render: (task) =>
         task.pendingMaterialCount > 0 ? (
-          <span className="badge warn">{task.pendingMaterialCount} 个待确认</span>
+          <span className="badge warn">{task.pendingMaterialCount} 个</span>
         ) : (
           <span className="muted-2">—</span>
         ),
@@ -106,7 +107,7 @@ function ReviewQueue() {
       key: "createdAt",
       header: "生成时间",
       render: (task) => (
-        <span className="muted text-xs">{formatShortDateTime(task.createdAt)}</span>
+        <span className="mono muted" style={{ fontSize: 11 }}>{formatShortDateTime(task.createdAt)}</span>
       ),
     },
     {
@@ -124,20 +125,55 @@ function ReviewQueue() {
   return (
     <div className="stack-4">
       <PageHeader
+        eyebrow="生产 / 人工裁决"
         title="人工审核"
         description="只审全新的任务：通过、编辑后通过或拒绝并填写否定原因。整批审完后提交，触发规则 Agent。"
         actions={
-          <Button icon="refresh" onClick={list.reload} loading={list.loading}>
-            刷新队列
-          </Button>
+          <>
+            {selectedBatch ? (
+              <Link href={`/batches/${selectedBatch.id}`} className="btn btn-lg">
+                查看批次
+              </Link>
+            ) : null}
+            {firstTask ? (
+              <Link href={`/review/${firstTask.id}`} className="btn btn-lg btn-primary">
+                继续审核 →
+              </Link>
+            ) : null}
+            <Button icon="refresh" onClick={list.reload} loading={list.loading}>
+              刷新
+            </Button>
+          </>
         }
       />
 
+      <div className="metric-grid" style={{ gridTemplateColumns: "repeat(3,minmax(0,1fr))" }}>
+        <div className="metric-cell">
+          <div className="metric-label">队列任务</div>
+          <div className="metric-value accent">{list.items.length}</div>
+          <div className="metric-hint">已开放审核 · 当前筛选</div>
+        </div>
+        <div className="metric-cell">
+          <div className="metric-label">待确认物料</div>
+          <div className="metric-value warn">{pendingMaterials}</div>
+          <div className="metric-hint">通过前必须核对</div>
+        </div>
+        <div className="metric-cell">
+          <div className="metric-label">所属批次</div>
+          <div className="metric-value">{selectedBatch ? shortId(selectedBatch.id) : "全部"}</div>
+          <div className="metric-hint">
+            {selectedBatch
+              ? `待审 ${selectedBatch.progress.pendingReviewCount} · 已裁 ${selectedBatch.progress.reviewApprovedCount + selectedBatch.progress.humanRejectedCount}`
+              : `${batches.length} 个批次可筛选`}
+          </div>
+        </div>
+      </div>
+
       <Notice tone="info">
-        队列只包含已开放审核批次的待审任务；生成中或规则更新中的批次不会出现在这里。
+        队列只包含已开放审核批次的待审任务；生成中或规则更新中的批次不会出现在这里。快捷键：A 通过 · E 编辑后通过 · R 拒绝。
       </Notice>
 
-      <Card bodyClassName="flush">
+      <Card bodyClassName="flush" title="待审队列" sub="按批次或分类筛选">
         <div className="filter-bar">
           <Field label="分类">
             <Select
@@ -160,8 +196,7 @@ function ReviewQueue() {
               <option value="">全部批次</option>
               {batches.map((batch) => (
                 <option key={batch.id} value={batch.id}>
-                  {categoryName(batch.categoryId)} · {shortId(batch.id)}（待审{" "}
-                  {batch.progress.pendingReviewCount}）
+                  {categoryName(batch.categoryId)} · {shortId(batch.id)}（待审 {batch.progress.pendingReviewCount}）
                 </option>
               ))}
             </Select>

@@ -21,9 +21,10 @@ function NewCategory() {
   return (
     <div className="stack-4">
       <PageHeader
+        eyebrow="配置 / 分类治理"
         title="新建分类"
-        description="新建后会同时生成一条空的规则 v1，分类处于空闲状态。"
-        breadcrumb={[{ label: "分类管理", href: "/categories" }, { label: "新建" }]}
+        description="新建后会同时生成一条空的规则 v01，分类处于空闲状态。"
+        breadcrumb={[{ label: "分类与规则", href: "/categories" }, { label: "新建" }]}
       />
       <Card>
         <CategoryForm

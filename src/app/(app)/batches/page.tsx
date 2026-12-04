@@ -6,7 +6,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { RequireRole } from "@/components/layout/RequireRole";
 import { BatchStatusBadge, EnabledBadge, RunStateBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, Notice, PageHeader } from "@/components/ui/Card";
+import { Card, PageHeader } from "@/components/ui/Card";
 import { DataTable, Pagination, type Column } from "@/components/ui/DataTable";
 import { Field, Select, TextInput } from "@/components/ui/Form";
 import { LoadingState } from "@/components/ui/States";
@@ -14,16 +14,11 @@ import { useToast } from "@/components/ui/Toast";
 import { api } from "@/lib/client/api";
 import { describeError } from "@/lib/client/errors";
 import { batchCreateSchema, zodFieldErrors } from "@/lib/client/forms";
-import {
-  useAsync,
-  useDocumentTitle,
-  useMutation,
-  usePagedList,
-} from "@/lib/client/hooks";
+import { useAsync, useDocumentTitle, useMutation, usePagedList } from "@/lib/client/hooks";
 import { formatPercent, formatRelativeTime, shortId } from "@/lib/client/labels";
 import type { Batch, BatchStatus, Category } from "@/lib/client/types";
 
-function CreateBatchCard({
+function CreateBatchPanel({
   categories,
   defaultCategoryId,
   onCreated,
@@ -41,6 +36,7 @@ function CreateBatchCard({
     () => categories.filter((category) => category.enabled && category.activeBatchId === null),
     [categories],
   );
+  const selected = categories.find((category) => category.id === categoryId) ?? null;
 
   useEffect(() => {
     if (defaultCategoryId) setCategoryId(defaultCategoryId);
@@ -69,58 +65,80 @@ function CreateBatchCard({
   };
 
   return (
-    <Card title="发起批次" sub="只能选择空闲且启用的分类；上一批提交后须等规则更新完成并生效">
-      <div className="stack-4">
-        <div className="form-grid">
-          <Field label="分类" required error={errors.categoryId}>
-            <Select
-              value={categoryId}
-              invalid={Boolean(errors.categoryId)}
-              onChange={(event) => setCategoryId(event.target.value)}
-            >
-              <option value="">请选择分类</option>
-              {categories.map((category) => {
-                const locked = category.activeBatchId !== null;
-                const disabled = locked || !category.enabled;
-                return (
-                  <option key={category.id} value={category.id} disabled={disabled}>
-                    {category.name}
-                    {locked ? "（运行中，已锁定）" : !category.enabled ? "（已停用）" : "（空闲）"}
-                  </option>
-                );
-              })}
-            </Select>
-          </Field>
-          <Field
-            label="生成数量"
-            required
-            error={errors.count}
-            hint="1–2000 个槽位；生成与末端过滤按槽位推进"
+    <Card
+      title="发起批次"
+      sub="选择空闲分类 · 最新活动规则自动固定"
+      actions={
+        <span className="muted mono" style={{ fontSize: 10 }}>
+          {selectable.length}/{categories.length}
+        </span>
+      }
+    >
+      <div className="stack-3">
+        <Field label="分类 · 必填" required error={errors.categoryId}>
+          <Select
+            value={categoryId}
+            invalid={Boolean(errors.categoryId)}
+            onChange={(event) => setCategoryId(event.target.value)}
           >
-            <TextInput
-              type="number"
-              min={1}
-              max={2000}
-              step={1}
-              value={count}
-              invalid={Boolean(errors.count)}
-              onChange={(event) => setCount(event.target.value)}
-            />
-          </Field>
+            <option value="">请选择分类</option>
+            {categories.map((category) => {
+              const locked = category.activeBatchId !== null;
+              const disabled = locked || !category.enabled;
+              return (
+                <option key={category.id} value={category.id} disabled={disabled}>
+                  {category.name}
+                  {locked ? "（运行中，已锁定）" : !category.enabled ? "（已停用）" : "（空闲）"}
+                </option>
+              );
+            })}
+          </Select>
+        </Field>
+
+        {selected ? (
+          selected.activeBatchId ? (
+            <span className="badge warn">当前分类已锁定</span>
+          ) : selected.enabled ? (
+            <span className="badge success">空闲 · v{String(selected.activeRuleVersion).padStart(2, "0")}</span>
+          ) : (
+            <span className="badge neutral">已停用</span>
+          )
+        ) : null}
+
+        <Field
+          label="目标槽位 · 必填"
+          required
+          error={errors.count}
+          hint="1–2000 个槽位；生成与末端过滤按槽位推进"
+        >
+          <TextInput
+            type="number"
+            min={1}
+            max={2000}
+            step={1}
+            value={count}
+            invalid={Boolean(errors.count)}
+            onChange={(event) => setCount(event.target.value)}
+          />
+        </Field>
+
+        <div
+          style={{
+            padding: "10px 12px",
+            border: "1px solid var(--accent-line)",
+            borderRadius: 4,
+            background: "var(--accent-soft)",
+            color: "var(--accent)",
+            fontSize: 12,
+            lineHeight: 1.55,
+          }}
+        >
+          发起后锁定该分类，固定规则和生成配置；提交审核并发布新规则后解锁。
         </div>
 
-        <Notice tone="info">
-          发起时会锁定分类并固定当前规则版本、分类配置和模型；生成、过滤与审核期间不能修改分类配置、启停或手动改规则。
-        </Notice>
-
-        <div className="form-actions">
-          <span className="muted text-xs grow">
-            可发起：{selectable.length} / {categories.length} 个分类
-          </span>
-          <Button variant="primary" icon="play" onClick={submit} loading={create.pending}>
-            发起批次
-          </Button>
-        </div>
+        <Button variant="primary" iconRight="chevronRight" onClick={submit} loading={create.pending} block>
+          确认发起批次
+        </Button>
       </div>
     </Card>
   );
@@ -172,22 +190,24 @@ function BatchesContent() {
 
   const columns: Column<Batch>[] = [
     {
-      key: "category",
-      header: "分类",
+      key: "batch",
+      header: "批次",
       render: (batch) => (
-        <div>
-          <Link href={`/batches/${batch.id}`} className="cell-primary">
-            {categoryName(batch.categoryId)}
-          </Link>
-          <div className="cell-sub mono">{shortId(batch.id)}</div>
-        </div>
+        <Link href={`/batches/${batch.id}`} className="cell-primary mono">
+          {shortId(batch.id)}
+        </Link>
       ),
     },
     {
+      key: "category",
+      header: "分类",
+      render: (batch) => categoryName(batch.categoryId),
+    },
+    {
       key: "status",
-      header: "状态",
+      header: "运行状态",
       render: (batch) => (
-        <div className="stack-2">
+        <div className="row-wrap" style={{ gap: 4 }}>
           <BatchStatusBadge status={batch.status} />
           {batch.error ? <span className="badge danger">{batch.error.code}</span> : null}
         </div>
@@ -195,21 +215,10 @@ function BatchesContent() {
     },
     {
       key: "funnel",
-      header: "生成 / 无效 / 过滤通过 / 舍弃",
+      header: "生成 / 过滤通过 / 待审",
       render: (batch) => (
-        <span className="tabular">
-          {batch.progress.generatedCount} / {batch.progress.invalidCount} /{" "}
-          {batch.progress.filterPassedCount} / {batch.progress.machineDiscardedCount}
-        </span>
-      ),
-    },
-    {
-      key: "review",
-      header: "待审 / 通过 / 拒绝",
-      render: (batch) => (
-        <span className="tabular">
-          {batch.progress.pendingReviewCount} / {batch.progress.reviewApprovedCount} /{" "}
-          {batch.progress.humanRejectedCount}
+        <span className="mono">
+          {batch.progress.generatedCount} / {batch.progress.filterPassedCount} / {batch.progress.pendingReviewCount}
         </span>
       ),
     },
@@ -217,20 +226,18 @@ function BatchesContent() {
       key: "rate",
       header: "通过率",
       align: "right",
-      render: (batch) => (
-        <span className="tabular">{formatPercent(batch.progress.reviewApprovalRate)}</span>
-      ),
+      render: (batch) => <span className="mono">{formatPercent(batch.progress.reviewApprovalRate)}</span>,
     },
     {
       key: "requested",
-      header: "请求槽位",
+      header: "目标槽位",
       align: "right",
-      render: (batch) => <span className="tabular">{batch.requestedCount}</span>,
+      render: (batch) => <span className="mono">{batch.requestedCount}</span>,
     },
     {
       key: "createdAt",
       header: "发起时间",
-      render: (batch) => <span className="muted text-xs">{formatRelativeTime(batch.createdAt)}</span>,
+      render: (batch) => <span className="mono muted" style={{ fontSize: 11 }}>{formatRelativeTime(batch.createdAt)}</span>,
     },
     {
       key: "actions",
@@ -264,126 +271,160 @@ function BatchesContent() {
     },
   ];
 
+  const lockColumns: Column<Category>[] = [
+    {
+      key: "name",
+      header: "分类",
+      render: (category) => (
+        <Link href={`/categories/${category.id}`} className="cell-primary">
+          {category.name}
+        </Link>
+      ),
+    },
+    {
+      key: "run",
+      header: "运行状态",
+      render: (category) => <RunStateBadge state={category.runState} />,
+    },
+    {
+      key: "enabled",
+      header: "启停",
+      render: (category) => <EnabledBadge enabled={category.enabled} />,
+    },
+    {
+      key: "batch",
+      header: "当前批次",
+      render: (category) =>
+        category.activeBatchId ? (
+          <Link href={`/batches/${category.activeBatchId}`} className="mono" style={{ fontSize: 11 }}>
+            {shortId(category.activeBatchId)}
+          </Link>
+        ) : (
+          <span className="muted-2">—</span>
+        ),
+    },
+    {
+      key: "canStart",
+      header: "可否发起",
+      render: (category) =>
+        category.activeBatchId ? (
+          <span className="badge neutral">已锁定</span>
+        ) : category.enabled ? (
+          <span className="badge success">可发起</span>
+        ) : (
+          <span className="badge neutral">已停用</span>
+        ),
+    },
+  ];
+
   return (
     <div className="stack-4">
       <PageHeader
+        eyebrow="生产 / 批次监控"
         title="任务生成"
         description="按分类发起批次，由生成 Agent 产出任务，再经末端过滤管线查重与否定原因检查。"
+        actions={
+          <Button
+            icon="plus"
+            size="lg"
+            onClick={() => {
+              document.getElementById("create-batch")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+          >
+            发起批次
+          </Button>
+        }
       />
 
-      {categoriesState.loading && !categoriesState.data ? (
-        <LoadingState label="正在加载分类…" />
-      ) : (
-        <CreateBatchCard
-          categories={categories}
-          defaultCategoryId={defaultCategoryId}
-          onCreated={(batch) => router.push(`/batches/${batch.id}`)}
-        />
-      )}
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 302px", gap: 14, minWidth: 0 }}>
+        <div className="stack-4" style={{ minWidth: 0 }}>
+          <Card
+            title="批次列表"
+            bodyClassName="flush"
+            actions={
+              <span className="muted" style={{ fontSize: 11 }}>
+                {hasRunning ? "运行中 · 每 10 秒自动刷新" : "历史批次"}
+              </span>
+            }
+          >
+            <div className="filter-bar">
+              <Field label="分类">
+                <Select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
+                  <option value="">全部分类</option>
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="状态">
+                <Select value={status} onChange={(event) => setStatus(event.target.value as BatchStatus | "")}>
+                  <option value="">全部</option>
+                  <option value="generating">生成中</option>
+                  <option value="generation_failed">生成失败</option>
+                  <option value="reviewing">待审核</option>
+                  <option value="updating_rules">规则更新中</option>
+                  <option value="rules_failed">规则更新失败</option>
+                  <option value="completed">已完成</option>
+                </Select>
+              </Field>
+              <div className="filter-actions">
+                <Button size="sm" icon="refresh" onClick={list.reload} loading={list.loading}>
+                  刷新
+                </Button>
+              </div>
+            </div>
 
-      <Card title="分类锁状态" sub="运行中的分类不可发起" bodyClassName="flush">
-        <DataTable
-          dense
-          rows={categories}
-          rowKey={(category) => category.id}
-          columns={[
-            {
-              key: "name",
-              header: "分类",
-              render: (category) => (
-                <Link href={`/categories/${category.id}`} className="cell-primary">
-                  {category.name}
-                </Link>
-              ),
-            },
-            {
-              key: "runState",
-              header: "运行状态",
-              render: (category) => <RunStateBadge state={category.runState} />,
-            },
-            {
-              key: "enabled",
-              header: "启停",
-              render: (category) => <EnabledBadge enabled={category.enabled} />,
-            },
-            {
-              key: "batch",
-              header: "当前批次",
-              render: (category) =>
-                category.activeBatchId ? (
-                  <Link href={`/batches/${category.activeBatchId}`} className="text-xs">
-                    {shortId(category.activeBatchId)}
-                  </Link>
-                ) : (
-                  <span className="muted-2">—</span>
-                ),
-            },
-            {
-              key: "canStart",
-              header: "可否发起",
-              render: (category) =>
-                category.activeBatchId ? (
-                  <span className="badge neutral">已锁定</span>
-                ) : category.enabled ? (
-                  <span className="badge success">可发起</span>
-                ) : (
-                  <span className="badge neutral">已停用</span>
-                ),
-            },
-          ]}
-          empty={<div className="empty-cell">还没有分类</div>}
-        />
-      </Card>
+            <DataTable
+              columns={columns}
+              rows={list.items}
+              rowKey={(batch) => batch.id}
+              loading={list.loading}
+              error={list.error}
+              onRetry={list.reload}
+              empty={<div className="empty-cell">没有符合条件的批次</div>}
+            />
+            {!list.loading && !list.error ? (
+              <Pagination
+                loaded={list.items.length}
+                hasMore={list.hasMore}
+                loadingMore={list.loadingMore}
+                onLoadMore={list.loadMore}
+              />
+            ) : null}
+          </Card>
 
-      <Card title="批次列表" bodyClassName="flush">
-        <div className="filter-bar">
-          <Field label="分类">
-            <Select value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
-              <option value="">全部分类</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="状态">
-            <Select value={status} onChange={(event) => setStatus(event.target.value as BatchStatus | "")}>
-              <option value="">全部</option>
-              <option value="generating">生成中</option>
-              <option value="generation_failed">生成失败</option>
-              <option value="reviewing">待审核</option>
-              <option value="updating_rules">规则更新中</option>
-              <option value="rules_failed">规则更新失败</option>
-              <option value="completed">已完成</option>
-            </Select>
-          </Field>
-          <div className="filter-actions">
-            {hasRunning ? <span className="muted text-xs">有运行中的批次，每 10 秒自动刷新</span> : null}
-            <Button size="sm" icon="refresh" onClick={list.reload} loading={list.loading}>
-              刷新
-            </Button>
-          </div>
+          <Card title="分类锁状态" sub="运行中的分类不可发起" bodyClassName="flush">
+            <DataTable
+              dense
+              rows={categories}
+              rowKey={(category) => category.id}
+              columns={lockColumns}
+              empty={<div className="empty-cell">还没有分类</div>}
+            />
+          </Card>
         </div>
 
-        <DataTable
-          columns={columns}
-          rows={list.items}
-          rowKey={(batch) => batch.id}
-          loading={list.loading}
-          error={list.error}
-          onRetry={list.reload}
-          empty={<div className="empty-cell">没有符合条件的批次</div>}
-        />
-        {!list.loading && !list.error ? (
-          <Pagination
-            loaded={list.items.length}
-            hasMore={list.hasMore}
-            loadingMore={list.loadingMore}
-            onLoadMore={list.loadMore}
-          />
-        ) : null}
-      </Card>
+        <div className="stack-4" style={{ minWidth: 0 }} id="create-batch">
+          {categoriesState.loading && !categoriesState.data ? (
+            <LoadingState label="正在加载分类…" />
+          ) : (
+            <CreateBatchPanel
+              categories={categories}
+              defaultCategoryId={defaultCategoryId}
+              onCreated={(batch) => router.push(`/batches/${batch.id}`)}
+            />
+          )}
+          <Card title="生产记录" sub="生成或规则更新期间每 2 秒刷新">
+            <div className="stack-3">
+              <span className="muted" style={{ fontSize: 11 }}>· 发起批次后固定规则与生成配置</span>
+              <span className="muted" style={{ fontSize: 11 }}>· 过滤通过后进入人工审核队列</span>
+              <span className="muted" style={{ fontSize: 11 }}>· 整批提交后规则 Agent 更新否定规则</span>
+            </div>
+          </Card>
+        </div>
+      </div>
     </div>
   );
 }

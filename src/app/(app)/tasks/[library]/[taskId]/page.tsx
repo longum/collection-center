@@ -85,6 +85,7 @@ function LibraryTaskDetail({ library, taskId }: { library: TaskLibrary; taskId: 
   return (
     <div className="stack-4">
       <PageHeader
+        eyebrow="数据 / 任务归宿"
         title={LIBRARY_LABELS[library]}
         description={`任务 ${task.id}`}
         breadcrumb={[
