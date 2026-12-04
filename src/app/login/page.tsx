@@ -1,33 +1,39 @@
 "use client";
 
+import { LockOutlined, UserOutlined } from "@ant-design/icons";
+import { Alert, App, Button, Card, Divider, Flex, Form, Input, Space, Typography } from "antd";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { Button } from "@/components/ui/Button";
-import { Field, TextInput } from "@/components/ui/Form";
-import { Notice } from "@/components/ui/Card";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { useSession } from "@/lib/client/auth";
 import { describeError } from "@/lib/client/errors";
-import { loginSchema, zodFieldErrors } from "@/lib/client/forms";
 import { useDocumentTitle } from "@/lib/client/hooks";
 import { isMockMode } from "@/lib/client/transport";
 
-const DEMO_ACCOUNTS = [
-  { username: "operator", password: "operator-pass-2026", role: "任务运营" },
-  { username: "buyer", password: "buyer-pass-2026", role: "物料采买" },
-];
+const DEMO_ACCOUNTS = isMockMode()
+  ? [
+      { username: "ops", password: "ops123456", role: "任务运营" },
+      { username: "buyer", password: "buyer123456", role: "物料采买" },
+    ]
+  : [
+      { username: "operator", password: "operator-pass-2026", role: "任务运营" },
+      { username: "buyer", password: "buyer-pass-2026", role: "物料采买" },
+    ];
+
+interface LoginValues {
+  username: string;
+  password: string;
+}
 
 function LoginForm() {
   const { login, status } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = searchParams.get("next") || "/";
-
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const { message } = App.useApp();
+  const [form] = Form.useForm<LoginValues>();
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const next = searchParams.get("next") || "/";
 
   useDocumentTitle("登录");
 
@@ -35,17 +41,12 @@ function LoginForm() {
     if (status === "authenticated") router.replace(next);
   }, [status, next, router]);
 
-  const submit = async () => {
-    const parsed = loginSchema.safeParse({ username, password });
-    if (!parsed.success) {
-      setErrors(zodFieldErrors(parsed.error));
-      return;
-    }
-    setErrors({});
+  const submit = async (values: LoginValues) => {
     setFormError(null);
     setPending(true);
     try {
-      await login(parsed.data.username, parsed.data.password);
+      await login(values.username.trim(), values.password);
+      message.success("登录成功");
       router.replace(next);
     } catch (error) {
       setFormError(describeError(error));
@@ -55,137 +56,121 @@ function LoginForm() {
   };
 
   return (
-    <div className="login-page">
-      <aside className="login-aside">
-        <div>
-          <div className="login-mark">
-            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 7l9-4 9 4-9 4-9-4zm0 5l9 4 9-4M3 17l9 4 9-4" />
-            </svg>
-          </div>
-          <h2>把每一条训练任务，做成可追溯的生产记录。</h2>
-          <p>
-            分类规则、批次生成、末端过滤、人工裁决与物料采购在同一条流水线上协作。
-            数字、版本与判定依据都可回查。
-          </p>
-        </div>
-        <div>
-          <div className="login-specs">
-            <div>
-              <strong>3</strong>
-              任务归宿
-            </div>
-            <div>
-              <strong>2s</strong>
-              进度轮询
-            </div>
-            <div>
-              <strong>A/B</strong>
-              双主题
-            </div>
-          </div>
-          <div style={{ marginTop: 18, fontSize: 10, letterSpacing: "0.08em", color: "var(--rail-muted)" }}>
-            任务生成系统 · 内部使用
-          </div>
-        </div>
-      </aside>
+    <div className="login-shell">
+      <div className="login-theme">
+        <ThemeToggle compact />
+      </div>
+      <Card className="login-card" variant="borderless" style={{ boxShadow: "0 12px 40px rgba(15, 23, 42, 0.12)" }}>
+        <Space orientation="vertical" size={4} style={{ marginBottom: 20 }}>
+          <Space align="center" size={10}>
+            <span className="app-brand-mark">任</span>
+            <Typography.Title level={4} style={{ margin: 0 }}>
+              任务生成系统
+            </Typography.Title>
+          </Space>
+          <Typography.Text type="secondary">
+            具身智能机器人训练任务生产线
+          </Typography.Text>
+        </Space>
 
-      <main className="login-main">
-        <div className="login-card">
-          <div className="row-between" style={{ marginBottom: 26 }}>
-            <div className="login-brand" style={{ marginBottom: 0 }}>
-              <span className="brand-mark">任</span>
-              <div>
-                <h1>任务生成系统</h1>
-                <div className="muted" style={{ fontSize: 11 }}>具身智能机器人训练任务生产线</div>
-              </div>
-            </div>
-            <ThemeToggle compact />
-          </div>
+        <Typography.Title level={5} style={{ marginTop: 0, marginBottom: 4 }}>
+          登录控制台
+        </Typography.Title>
+        <Typography.Paragraph type="secondary" style={{ marginBottom: 20 }}>
+          使用内部账号进入。登录后按角色展示任务生产或物料采购工作区。
+        </Typography.Paragraph>
 
-          <h2 style={{ fontSize: 22, fontWeight: 730, letterSpacing: "-0.03em", marginBottom: 6 }}>
-            登录控制台
-          </h2>
-          <p className="login-lead">
-            使用内部账号进入。登录后按角色展示任务生产或物料采购工作区。
-          </p>
+        {formError ? (
+          <Alert type="error" showIcon title={formError} style={{ marginBottom: 16 }} />
+        ) : null}
 
-          <form
-            className="login-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void submit();
-            }}
+        <Form<LoginValues>
+          form={form}
+          layout="vertical"
+          requiredMark={false}
+          onFinish={(values) => void submit(values)}
+          initialValues={{ username: "", password: "" }}
+        >
+          <Form.Item
+            label="用户名"
+            name="username"
+            rules={[
+              { required: true, message: "请输入用户名" },
+              { max: 120, message: "用户名最多 120 个字符" },
+            ]}
           >
-            <Field label="用户名" htmlFor="username" required error={errors.username}>
-              <TextInput
-                id="username"
-                name="username"
-                autoComplete="username"
-                value={username}
-                invalid={Boolean(errors.username)}
-                onChange={(event) => setUsername(event.target.value)}
-              />
-            </Field>
-            <Field label="密码" htmlFor="password" required error={errors.password}>
-              <TextInput
-                id="password"
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                invalid={Boolean(errors.password)}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </Field>
-
-            {formError ? <Notice tone="danger">{formError}</Notice> : null}
-
-            <Button type="submit" variant="primary" size="lg" block loading={pending}>
+            <Input
+              autoFocus
+              autoComplete="username"
+              prefix={<UserOutlined style={{ opacity: 0.45 }} />}
+              placeholder="请输入用户名"
+            />
+          </Form.Item>
+          <Form.Item
+            label="密码"
+            name="password"
+            rules={[{ required: true, message: "请输入密码" }]}
+          >
+            <Input.Password
+              autoComplete="current-password"
+              prefix={<LockOutlined style={{ opacity: 0.45 }} />}
+              placeholder="请输入密码"
+            />
+          </Form.Item>
+          <Form.Item style={{ marginBottom: 8 }}>
+            <Button type="primary" htmlType="submit" block loading={pending}>
               登录
             </Button>
-          </form>
+          </Form.Item>
+        </Form>
 
-          {process.env.NODE_ENV !== "production" ? (
-            <div className="demo-accounts">
-              <div className="strong" style={{ color: "var(--ink-2)", marginBottom: 4 }}>
+        {process.env.NODE_ENV !== "production" ? (
+          <>
+            <Divider plain style={{ margin: "16px 0" }}>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                 可用账号{isMockMode() ? "（mock 模式）" : ""}
-              </div>
+              </Typography.Text>
+            </Divider>
+            <Space orientation="vertical" size={6} style={{ width: "100%" }}>
               {DEMO_ACCOUNTS.map((account) => (
-                <div key={account.username} className="demo-row">
-                  <span>
-                    {account.role}：<code>{account.username}</code> / <code>{account.password}</code>
-                  </span>
+                <Flex key={account.username} justify="space-between" align="center" gap={8}>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {account.role}：<span className="mono">{account.username}</span> /{" "}
+                    <span className="mono">{account.password}</span>
+                  </Typography.Text>
                   <Button
-                    size="sm"
-                    variant="link"
+                    size="small"
+                    type="link"
                     onClick={() => {
-                      setUsername(account.username);
-                      setPassword(account.password);
-                      setErrors({});
+                      form.setFieldsValue({ username: account.username, password: account.password });
                       setFormError(null);
                     }}
                   >
                     填入
                   </Button>
-                </div>
+                </Flex>
               ))}
-            </div>
-          ) : null}
+            </Space>
+          </>
+        ) : null}
 
-          <div className="login-meta">
-            <span>内部系统 · 请勿外传数据</span>
-            <span className="mono">v2 · UI</span>
-          </div>
-        </div>
-      </main>
+        <Divider style={{ margin: "16px 0 12px" }} />
+        <Flex justify="space-between">
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            内部系统 · 请勿外传数据
+          </Typography.Text>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            v3 · antd
+          </Typography.Text>
+        </Flex>
+      </Card>
     </div>
   );
 }
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<div className="login-page" />}>
+    <Suspense fallback={<div className="login-shell" />}>
       <LoginForm />
     </Suspense>
   );
