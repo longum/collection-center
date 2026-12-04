@@ -20,3 +20,6 @@ coverage/
 *.log
 *.tsbuildinfo
 next-env.d.ts
+
+# Next.js agent rules (auto-generated)
+AGENTS.md
