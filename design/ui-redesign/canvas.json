@@ -1,0 +1,123 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-04T00:11:18.194Z"
+  },
+  "title": "任务生成系统 UI 重设计",
+  "launch": {
+    "view": "canvas"
+  },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "工作台 A · 浅色精密仪器",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Command.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "工作台 B · 深色指挥台",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Categories.dc.html": {
+      "x": 0,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "分类与规则",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Batches.dc.html": {
+      "x": 1520,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "任务生成 · 批次详情",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Review.dc.html": {
+      "x": 3040,
+      "y": 1020,
+      "w": 1440,
+      "h": 900,
+      "title": "人工审核",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Library.dc.html": {
+      "x": 0,
+      "y": 2040,
+      "w": 1440,
+      "h": 900,
+      "title": "任务库 · 判定与审计",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Materials.dc.html": {
+      "x": 1520,
+      "y": 2040,
+      "w": 1440,
+      "h": 900,
+      "title": "物料与采购",
+      "expand": "fill",
+      "is_interactive": true
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Command.dc.html",
+    "Categories.dc.html",
+    "Batches.dc.html",
+    "Review.dc.html",
+    "Library.dc.html",
+    "Materials.dc.html"
+  ],
+  "notes": {
+    "title": {
+      "x": 0,
+      "y": -475,
+      "text": "任务生成系统 · 运营工作台",
+      "kind": "title1",
+      "maxW": 1440,
+      "color": "blue"
+    },
+    "system": {
+      "x": 0,
+      "y": -347,
+      "w": 1440,
+      "text": "操作跟着分类状态走：先判定能否启动，再查看批次证据，最后确认会写入哪一座库。用分栏、发丝线和对齐的数字建立层级。示例数据用于评审。\nA｜浅色精密仪器 · 底色 #F3F6FA，墨色 #15233A，主色 #204CC8，信号色 #A65316。用蓝色定位和发起操作，琥珀色标记需要介入的项。\nB｜深色指挥台 · 底色 #111A2B，墨色 #EAF0FA，主色 #91AFFF，信号色 #FFC27B。共享任务优先级，强化趋势、事件和状态读数。\n字号｜标题 34 / 区块 16 / 正文 13 / 元数据 11–12 px。中文用系统字体，数字、ID、时间用 IBM Plex Mono / Menlo。圆角 4–6 px，边线 1 px。\n评审路径｜工作台 → 批次 / 审核 → 分类规则回流；机器舍弃证据 → 审计；物料目录 → 采购清单。使用播放模式体验状态切换。",
+      "size": 22,
+      "fill": "blue"
+    },
+    "flow": {
+      "x": 0,
+      "y": 925,
+      "text": "生产线 · 配置、生成与人工裁决",
+      "maxW": 1440,
+      "size": 24,
+      "color": "blue",
+      "w": 670
+    },
+    "library": {
+      "x": 0,
+      "y": 1945,
+      "text": "数据归宿 · 任务与物料",
+      "maxW": 1440,
+      "size": 24,
+      "color": "blue",
+      "w": 670
+    }
+  },
+  "designSystems": []
+}
