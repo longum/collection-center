@@ -146,30 +146,32 @@ function LoginForm() {
             </Button>
           </form>
 
-          <div className="demo-accounts">
-            <div className="strong" style={{ color: "var(--ink-2)", marginBottom: 4 }}>
-              可用账号{isMockMode() ? "（mock 模式）" : ""}
-            </div>
-            {DEMO_ACCOUNTS.map((account) => (
-              <div key={account.username} className="demo-row">
-                <span>
-                  {account.role}：<code>{account.username}</code> / <code>{account.password}</code>
-                </span>
-                <Button
-                  size="sm"
-                  variant="link"
-                  onClick={() => {
-                    setUsername(account.username);
-                    setPassword(account.password);
-                    setErrors({});
-                    setFormError(null);
-                  }}
-                >
-                  填入
-                </Button>
+          {process.env.NODE_ENV !== "production" ? (
+            <div className="demo-accounts">
+              <div className="strong" style={{ color: "var(--ink-2)", marginBottom: 4 }}>
+                可用账号{isMockMode() ? "（mock 模式）" : ""}
               </div>
-            ))}
-          </div>
+              {DEMO_ACCOUNTS.map((account) => (
+                <div key={account.username} className="demo-row">
+                  <span>
+                    {account.role}：<code>{account.username}</code> / <code>{account.password}</code>
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="link"
+                    onClick={() => {
+                      setUsername(account.username);
+                      setPassword(account.password);
+                      setErrors({});
+                      setFormError(null);
+                    }}
+                  >
+                    填入
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : null}
 
           <div className="login-meta">
             <span>内部系统 · 请勿外传数据</span>

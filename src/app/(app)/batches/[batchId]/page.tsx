@@ -331,7 +331,7 @@ function BatchDetail({ batchId }: { batchId: string }) {
           ) : null}
 
           <div className="row-wrap" style={{ gap: 8 }}>
-            <span className="muted" style={{ fontSize: 11 }}>聚合进度（接口未提供逐槽位数据）</span>
+            <span className="muted" style={{ fontSize: 11 }}>聚合进度</span>
             <span className="grow" />
             {segments.map((segment) => (
               <span key={segment.label} className="row" style={{ gap: 4, fontSize: 10, color: "var(--muted)" }}>

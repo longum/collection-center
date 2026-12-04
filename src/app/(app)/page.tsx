@@ -70,7 +70,7 @@ function TrendChart({ points }: { points: TrendPoint[] }) {
   if (total === 0) {
     return (
       <div className="empty-cell">
-        当前筛选范围内没有按日聚合的任务记录。趋势接口尚未提供，这里只展示从任务列表真实聚合出的数据。
+        当前筛选范围内还没有可按日统计的任务记录。
       </div>
     );
   }
@@ -397,7 +397,7 @@ function OpsDashboard() {
           </div>
           <TrendChart points={trend} />
           <div className="muted" style={{ fontSize: 10, marginTop: 4 }}>
-            数据来源：任务库最近 100 条记录按创建日聚合；接口未提供全量时间序列。
+            按最近 100 条任务的创建日统计。
           </div>
         </Card>
       </div>
