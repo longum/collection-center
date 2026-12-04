@@ -5,6 +5,7 @@ import { Suspense, useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Field, TextInput } from "@/components/ui/Form";
 import { Notice } from "@/components/ui/Card";
+import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { useSession } from "@/lib/client/auth";
 import { describeError } from "@/lib/client/errors";
 import { loginSchema, zodFieldErrors } from "@/lib/client/forms";
@@ -12,8 +13,8 @@ import { useDocumentTitle } from "@/lib/client/hooks";
 import { isMockMode } from "@/lib/client/transport";
 
 const DEMO_ACCOUNTS = [
-  { username: "ops", password: "ops123456", role: "任务运营" },
-  { username: "buyer", password: "buyer123456", role: "物料采买" },
+  { username: "operator", password: "operator-pass-2026", role: "任务运营" },
+  { username: "buyer", password: "buyer-pass-2026", role: "物料采买" },
 ];
 
 function LoginForm() {
@@ -55,55 +56,99 @@ function LoginForm() {
 
   return (
     <div className="login-page">
-      <div className="login-card">
-        <div className="login-brand">
-          <span className="brand-mark">任</span>
-          <div>
-            <h1>任务生成系统</h1>
-            <div className="muted text-xs">具身智能机器人训练任务生产线</div>
+      <aside className="login-aside">
+        <div>
+          <div className="login-mark">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 7l9-4 9 4-9 4-9-4zm0 5l9 4 9-4M3 17l9 4 9-4" />
+            </svg>
+          </div>
+          <h2>把每一条训练任务，做成可追溯的生产记录。</h2>
+          <p>
+            分类规则、批次生成、末端过滤、人工裁决与物料采购在同一条流水线上协作。
+            数字、版本与判定依据都可回查。
+          </p>
+        </div>
+        <div>
+          <div className="login-specs">
+            <div>
+              <strong>3</strong>
+              任务归宿
+            </div>
+            <div>
+              <strong>2s</strong>
+              进度轮询
+            </div>
+            <div>
+              <strong>A/B</strong>
+              双主题
+            </div>
+          </div>
+          <div style={{ marginTop: 18, fontSize: 10, letterSpacing: "0.08em", color: "var(--rail-muted)" }}>
+            任务生成系统 · 内部使用
           </div>
         </div>
+      </aside>
 
-        <form
-          className="stack-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
-          <Field label="用户名" htmlFor="username" required error={errors.username}>
-            <TextInput
-              id="username"
-              name="username"
-              autoComplete="username"
-              value={username}
-              invalid={Boolean(errors.username)}
-              onChange={(event) => setUsername(event.target.value)}
-            />
-          </Field>
-          <Field label="密码" htmlFor="password" required error={errors.password}>
-            <TextInput
-              id="password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              invalid={Boolean(errors.password)}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </Field>
+      <main className="login-main">
+        <div className="login-card">
+          <div className="row-between" style={{ marginBottom: 26 }}>
+            <div className="login-brand" style={{ marginBottom: 0 }}>
+              <span className="brand-mark">任</span>
+              <div>
+                <h1>任务生成系统</h1>
+                <div className="muted" style={{ fontSize: 11 }}>具身智能机器人训练任务生产线</div>
+              </div>
+            </div>
+            <ThemeToggle compact />
+          </div>
 
-          {formError ? <Notice tone="danger">{formError}</Notice> : null}
+          <h2 style={{ fontSize: 22, fontWeight: 730, letterSpacing: "-0.03em", marginBottom: 6 }}>
+            登录控制台
+          </h2>
+          <p className="login-lead">
+            使用内部账号进入。登录后按角色展示任务生产或物料采购工作区。
+          </p>
 
-          <Button type="submit" variant="primary" size="lg" block loading={pending}>
-            登录
-          </Button>
-        </form>
+          <form
+            className="login-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
+            }}
+          >
+            <Field label="用户名" htmlFor="username" required error={errors.username}>
+              <TextInput
+                id="username"
+                name="username"
+                autoComplete="username"
+                value={username}
+                invalid={Boolean(errors.username)}
+                onChange={(event) => setUsername(event.target.value)}
+              />
+            </Field>
+            <Field label="密码" htmlFor="password" required error={errors.password}>
+              <TextInput
+                id="password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                invalid={Boolean(errors.password)}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </Field>
 
-        {isMockMode() ? (
+            {formError ? <Notice tone="danger">{formError}</Notice> : null}
+
+            <Button type="submit" variant="primary" size="lg" block loading={pending}>
+              登录
+            </Button>
+          </form>
+
           <div className="demo-accounts">
-            <div className="strong" style={{ color: "var(--ink-2)" }}>
-              演示账号（mock 模式）
+            <div className="strong" style={{ color: "var(--ink-2)", marginBottom: 4 }}>
+              可用账号{isMockMode() ? "（mock 模式）" : ""}
             </div>
             {DEMO_ACCOUNTS.map((account) => (
               <div key={account.username} className="demo-row">
@@ -125,8 +170,13 @@ function LoginForm() {
               </div>
             ))}
           </div>
-        ) : null}
-      </div>
+
+          <div className="login-meta">
+            <span>内部系统 · 请勿外传数据</span>
+            <span className="mono">v2 · UI</span>
+          </div>
+        </div>
+      </main>
     </div>
   );
 }

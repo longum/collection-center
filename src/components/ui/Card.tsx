@@ -10,6 +10,7 @@ export function Card({
   footer,
   bodyClassName,
   className,
+  accent,
 }: {
   title?: ReactNode;
   sub?: ReactNode;
@@ -18,20 +19,21 @@ export function Card({
   footer?: ReactNode;
   bodyClassName?: string;
   className?: string;
+  accent?: boolean;
 }) {
   return (
-    <section className={`card${className ? ` ${className}` : ""}`}>
+    <section className={`panel${accent ? " panel-accent" : ""}${className ? ` ${className}` : ""}`}>
       {title || actions ? (
-        <header className="card-header">
+        <header className="panel-head">
           <div>
             <h2>{title}</h2>
-            {sub ? <div className="card-sub">{sub}</div> : null}
+            {sub ? <div className="panel-sub">{sub}</div> : null}
           </div>
           {actions ? <div className="row">{actions}</div> : null}
         </header>
       ) : null}
-      <div className={`card-body${bodyClassName ? ` ${bodyClassName}` : ""}`}>{children}</div>
-      {footer ? <footer className="card-footer">{footer}</footer> : null}
+      <div className={`panel-body${bodyClassName ? ` ${bodyClassName}` : ""}`}>{children}</div>
+      {footer ? <footer className="panel-foot">{footer}</footer> : null}
     </section>
   );
 }
@@ -46,11 +48,11 @@ export function Metric({
   label: ReactNode;
   value: ReactNode;
   hint?: ReactNode;
-  tone?: "accent" | "warn" | "danger";
+  tone?: "accent" | "warn" | "danger" | "success";
   icon?: Parameters<typeof Icon>[0]["name"];
 }) {
   return (
-    <div className={`metric${tone ? ` ${tone}` : ""}`}>
+    <div className="metric">
       <div className="metric-label">
         {icon ? <Icon name={icon} size={13} /> : null}
         {label}
@@ -66,11 +68,13 @@ export function PageHeader({
   description,
   actions,
   breadcrumb,
+  eyebrow,
 }: {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   breadcrumb?: { label: string; href?: string }[];
+  eyebrow?: ReactNode;
 }) {
   return (
     <div>
@@ -84,10 +88,11 @@ export function PageHeader({
           ))}
         </nav>
       ) : null}
-      <div className="page-header">
+      <div className="page-head">
         <div>
-          <h1>{title}</h1>
-          {description ? <div className="page-desc">{description}</div> : null}
+          {eyebrow ? <div className="page-eyebrow">{eyebrow}</div> : null}
+          <h1 className="page-title">{title}</h1>
+          {description ? <p className="page-desc">{description}</p> : null}
         </div>
         {actions ? <div className="page-actions">{actions}</div> : null}
       </div>

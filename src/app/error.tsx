@@ -11,8 +11,8 @@ export default function GlobalError({
   reset: () => void;
 }) {
   return (
-    <div className="login-page">
-      <div className="login-card stack-4">
+    <div className="error-page">
+      <div className="error-card stack-4">
         <div>
           <h1 className="text-lg">页面出错了</h1>
           <p className="muted text-xs" style={{ marginTop: 6 }}>

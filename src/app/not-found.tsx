@@ -4,8 +4,8 @@ import Link from "next/link";
 
 export default function NotFound() {
   return (
-    <div className="login-page">
-      <div className="login-card stack-4" style={{ textAlign: "center" }}>
+    <div className="error-page">
+      <div className="error-card stack-4" style={{ textAlign: "center" }}>
         <div>
           <h1 className="text-lg">404 · 页面不存在</h1>
           <p className="muted text-xs" style={{ marginTop: 6 }}>

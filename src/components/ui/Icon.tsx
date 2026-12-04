@@ -42,7 +42,10 @@ export type IconName =
   | "inbox"
   | "shield"
   | "cart"
-  | "tag";
+  | "tag"
+  | "sun"
+  | "moon"
+  | "command";
 
 const PATHS: Record<IconName, string> = {
   dashboard: "M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z",
@@ -87,6 +90,9 @@ const PATHS: Record<IconName, string> = {
   shield: "M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3zM9 12l2 2 4-4",
   cart: "M4 5h2l2 10h9l2-7H7M9 20a1 1 0 1 0 0-.01M16 20a1 1 0 1 0 0-.01",
   tag: "M3 12V4h8l10 10-8 8L3 12zM7.5 8v.5",
+  sun: "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+  moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
+  command: "M9 4a3 3 0 1 0 0 6h6a3 3 0 1 0 0-6M9 20a3 3 0 1 1 0-6h6a3 3 0 1 1 0 6M9 10v4M15 10v4",
 };
 
 export interface IconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {
