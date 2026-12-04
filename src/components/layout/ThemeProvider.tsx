@@ -41,6 +41,7 @@ function readMode(): ThemeMode {
 function applyMode(mode: ThemeMode) {
   document.documentElement.dataset.theme = mode;
   document.documentElement.style.colorScheme = mode;
+  document.documentElement.style.backgroundColor = mode === "dark" ? "#0f1115" : "#f5f7fa";
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, mode);
   } catch {
