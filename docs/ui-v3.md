@@ -71,11 +71,12 @@ V3 以 Ant Design 6 重建前端视觉与交互，去掉 V2 的轨道栏 + 第�
   - 审计抽样
   - 所有页面无原生 `<select>`
   - 采购角色物料编辑 Drawer、物料合并二次确认
-- 截图目录：`/tmp/ui-v3/`，结果文件 `/tmp/ui-v3/acceptance-results.json`。
+- 真实 API 只读走查：生产构建运行在 `3101`，使用本地 PostgreSQL 的 `operator` 账号登录，工作台、分类、批次、审核、任务库、审计、物料、采购、规则页面均正常加载，无错误态。截图 `22-real-api-dashboard.png`、`23-real-api-categories.png`。
+- 截图目录：`/tmp/ui-v3/`，结果文件 `/tmp/ui-v3/acceptance-results.json`。`3100` 当前保留 mock 模式的开发预览，便于直接查看。
 
 ## 未完成 / 说明
 
-- 演示与截图使用 mock 模式；真实后端联调仍需本地 PostgreSQL + worker，但未改任何接口契约。
+- 交互验收使用 `3100` 的 mock 模式；真实 API 只读走查使用 `3101` 的生产构建与本地 PostgreSQL，未触发写操作，也未改任何接口契约。
 - 游标接口没有总数，因此表格分页基于「已加载」数据，并额外提供「加载更多」。
 - 规则版本总览未直接放进侧边菜单（避免超出指定的菜单分组），从「分类与规则」页右上角进入。
 - 吞吐趋势使用轻量 SVG，不引入图表库；如需完整图表可后续接 `@ant-design/charts`。
